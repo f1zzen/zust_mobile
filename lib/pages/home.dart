@@ -6,6 +6,7 @@ import '../widgets/power.dart';
 import '../widgets/ui.dart';
 import 'apps.dart';
 import 'logs.dart';
+import 'proxies.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -16,14 +17,14 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool batteryWarn = false;
-  Map<String, bool> comss = const {};
+  Map<String, Object> dns = const {};
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _checkBattery();
-    _checkComss();
+    _checkDns();
   }
 
   @override
@@ -37,31 +38,83 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed) {
       _checkBattery();
-      _checkComss();
+      _checkDns();
     }
   }
 
-  Future<void> _checkComss() async {
-    final c = await zust.comssStatus();
-    if (mounted) setState(() => comss = c);
+  Future<void> _checkDns() async {
+    final d = await zust.dnsStatus();
+    if (mounted) setState(() => dns = d);
   }
 
-  Future<void> _comss(BuildContext context) async {
-    final on = comss['on'] == true;
-    final r = await zust.comssSet(!on);
-    if (r != 'manual') return _checkComss();
-    if (!context.mounted) return;
+  /// Выбор DNS: Comss, malw или выключить - как на ПК.
+  Future<void> _dns(BuildContext context) async {
     final t = ZThemeScope.of(context);
+    final current = dns['current'] as String? ?? '';
+    final id = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: t.sheet,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(t.radiusL))),
+      builder: (_) => ZThemeScope(
+        theme: t,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 18, 12, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                  child: Text(
+                    t.t('DNS'),
+                    style: TextStyle(
+                      fontFamily: t.headingFont,
+                      fontSize: 20,
+                      fontWeight: t.headingWeight,
+                      color: t.onSurface,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                  child: Text(
+                    'Открывают ChatGPT, Claude, Copilot и другие сервисы, недоступные из России. Работают без TOR.',
+                    style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
+                  ),
+                ),
+                for (final (id, name, hint) in const [
+                  ('comss', 'Comss.one', 'Ещё и убирает рекламу'),
+                  ('malw', 'dns.malw.link', 'Больше сервисов Google: Gemini и др.'),
+                  ('', 'Выключить', 'Вернуть прежний DNS'),
+                ])
+                  ListTile(
+                    onTap: () => Navigator.pop(context, id),
+                    title: Text(name, style: TextStyle(color: t.onSurface)),
+                    subtitle: Text(hint, style: TextStyle(fontSize: 12, color: t.onSurfaceVariant)),
+                    trailing: id == current ? Icon(Icons.check_rounded, color: t.primary) : null,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (id == null || id == current) return;
+    final r = await zust.dnsSet(id);
+    if (r != 'manual') return _checkDns();
+    if (!context.mounted) return;
+    final host = {'comss': 'dns.comss.one', 'malw': 'dns.malw.link'}[id];
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
         backgroundColor: t.surface,
-        title: Text(on ? 'Выключить Comss DNS' : 'Включить Comss DNS', style: TextStyle(color: t.onSurface)),
+        title: Text(host == null ? 'Выключить DNS' : 'Включить DNS', style: TextStyle(color: t.onSurface)),
         content: Text(
-          on
+          host == null
               ? 'В открывшихся настройках найдите "Частный DNS" (обычно в "Сеть и интернет" или "Подключения" → '
                     '"Другие настройки") и выберите "Автоматически".'
-              : 'Адрес dns.comss.one уже скопирован.\n\n'
+              : 'Адрес $host уже скопирован.\n\n'
                     'В открывшихся настройках найдите "Частный DNS" (обычно в "Сеть и интернет" или "Подключения" → '
                     '"Другие настройки"), выберите "Имя хоста поставщика" и вставьте адрес.',
           style: TextStyle(color: t.onSurface, height: 1.4),
@@ -87,7 +140,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _busy(BuildContext context) {
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Сначала отключите TOR'), duration: Duration(seconds: 2)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Сначала отключите TOR'), duration: Duration(seconds: 2)));
   }
 
   @override
@@ -163,7 +218,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               Text(
                 '↓ ${_size(zust.rx)}   ↑ ${_size(zust.tx)}',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: t.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()]),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: t.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ],
             const SizedBox(height: 20),
@@ -227,6 +286,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 onTap: () => zust.openLink('tg://socks?server=127.0.0.1&port=9050'),
               ),
             ],
+            const SizedBox(height: 12),
+            _Tile(
+              icon: Icons.bolt_rounded,
+              title: 'Прокси для Telegram',
+              subtitle: 'MTProto-прокси: Telegram работает и без TOR.',
+              onTap: () => showProxies(context),
+            ),
             if (prefs.vpn) ...[
               const SizedBox(height: 12),
               _Tile(
@@ -236,15 +302,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 onTap: () => st == 0 ? showAppPicker(context) : _busy(context),
               ),
             ],
-            if (comss['supported'] == true) ...[
+            if (dns['supported'] == true) ...[
               const SizedBox(height: 12),
               _Tile(
-                icon: comss['on'] == true ? Icons.dns_rounded : Icons.dns_outlined,
-                title: comss['on'] == true ? 'Comss DNS включён' : 'Comss DNS',
-                subtitle: comss['on'] == true
-                    ? 'ChatGPT, Claude, Copilot и другие открываются без TOR. Нажмите, чтобы выключить.'
-                    : 'Открывает ChatGPT, Claude, Copilot и другие сервисы, недоступные из России, и убирает рекламу.',
-                onTap: () => _comss(context),
+                icon: (dns['current'] ?? '') != '' ? Icons.dns_rounded : Icons.dns_outlined,
+                title: switch (dns['current']) {
+                  'comss' => 'DNS: Comss.one',
+                  'malw' => 'DNS: dns.malw.link',
+                  _ => 'DNS',
+                },
+                subtitle: (dns['current'] ?? '') != ''
+                    ? 'ChatGPT, Claude, Copilot и другие открываются без TOR. Нажмите, чтобы сменить или выключить.'
+                    : 'Открывает ChatGPT, Claude, Copilot и другие сервисы, недоступные из России.',
+                onTap: () => _dns(context),
               ),
             ],
             if (batteryWarn) ...[

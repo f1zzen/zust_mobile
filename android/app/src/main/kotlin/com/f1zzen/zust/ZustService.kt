@@ -35,8 +35,20 @@ class ZustService : VpnService() {
         private const val NOTIFY_ID = 1
         private const val MAX_LOG = 400
         /** Нет нового прогресса столько времени - мосты не работают, берём следующие. */
-        private const val STALL_MS = 70_000L
-        private const val BATCH = 25
+        private const val STALL_MS = 40_000L
+        /** Snowflake сначала ищет посредника - ему нужно больше времени. */
+        private const val STALL_SNOWFLAKE_MS = 120_000L
+        /** на 0% мосты даже не соединились - ждать дольше незачем */
+        private const val STALL_ZERO_MS = 25_000L
+        /** после 25% tor качает список узлов сети: через медленный мост это бывает долго */
+        private const val STALL_CONSENSUS_MS = 90_000L
+        /** обычная пачка: если за это время не дошли до половины, берём следующую */
+        private const val BATCH_LIMIT_MS = 100_000L
+        private const val RUN_LIMIT_MS = 240_000L
+        private const val BATCH = 10
+        /** Сколько раз пробуем сохранённые и свежие мосты, прежде чем идти дальше. */
+        private const val SAVED_BATCHES = 2
+        private const val FRESH_BATCHES = 4
 
         /** 0 - выключен, 1 - подключение, 2 - работает */
         @Volatile var state = 0; private set
@@ -166,33 +178,42 @@ class ZustService : VpnService() {
         thread(name = "zust-tor") {
             try {
                 prepareFiles()
-                // список кандидатов: сохранённые → свежие из сети
-                val pool = Bridges.cached(dir).toMutableList()
-                log(if (pool.isEmpty()) "Сохранённых мостов нет" else "Сохранённых мостов: ${pool.size}")
-                var fetched = false
-                var batchStart = 0
-                while (gen == generation) {
-                    if (batchStart >= pool.size) {
-                        if (fetched) {
-                            log("Мосты закончились - пробую подключиться без мостов")
-                            if (runTor(gen, emptyList())) return@thread
-                            if (gen == generation) {
-                                log("Не удалось подключиться. Проверьте интернет и попробуйте позже.")
-                                main.post { shutdown("Не подключилось"); stopForegroundCompat(); stopSelf() }
-                            }
-                            return@thread
-                        }
-                        log("Получаю мосты…")
-                        val fresh = Bridges.fetch(::log).filter { it !in pool }.shuffled()
-                        pool += fresh
-                        fetched = true
-                        continue
+                fun attempt(bridges: List<String>, batches: Int): Boolean {
+                    for (batch in bridges.chunked(BATCH).take(batches)) {
+                        if (gen != generation) return true
+                        log("Подключаюсь через ${batch.size} мост(ов)…")
+                        if (runTor(gen, batch, quick = true)) return true
                     }
-                    val batch = pool.subList(batchStart, minOf(pool.size, batchStart + BATCH)).toList()
-                    batchStart += BATCH
-                    log("Подключаюсь через ${batch.size} мост(ов)…")
-                    if (runTor(gen, batch)) return@thread
+                    return gen != generation
                 }
+                // 1. сохранённые мосты - только те, что сейчас отвечают
+                val saved = Bridges.cached(dir)
+                val known = Bridges.probe(saved)
+                log(if (saved.isEmpty()) "Сохранённых мостов нет" else "Сохранённых мостов: ${saved.size}, отвечают: ${known.size}")
+                if (attempt(known, SAVED_BATCHES)) return@thread
+
+                // 2. свежие из сети
+                log("Получаю мосты…")
+                val found = Bridges.fetch(::log)
+                Bridges.saveSnowflake(dir, found.snowflake)
+                Bridges.saveMeek(dir, found.meek)
+                val tried = known.take(BATCH * SAVED_BATCHES).toSet()
+                val fresh = (Bridges.probe(found.official) + Bridges.probe(found.lists)).filter { it !in tried }
+                log("Найдено мостов: ${found.official.size + found.lists.size}, отвечают: ${fresh.size}")
+                if (attempt(fresh, FRESH_BATCHES)) return@thread
+
+                // 3. Snowflake
+                log("Мосты не подошли. Пробую Snowflake (может занять пару минут)…")
+                if (runTor(gen, Bridges.snowflake(dir), STALL_SNOWFLAKE_MS) || gen != generation) return@thread
+
+                // 4. meek: через CDN, медленно, но блокируют его редко
+                log("Пробую meek - запасной путь через CDN, работает медленно…")
+                if (runTor(gen, Bridges.meek(dir), STALL_SNOWFLAKE_MS) || gen != generation) return@thread
+
+                log("meek не подключился - пробую без мостов")
+                if (runTor(gen, emptyList()) || gen != generation) return@thread
+                log("Не удалось подключиться. Проверьте интернет и попробуйте позже.")
+                main.post { shutdown("Не подключилось"); stopForegroundCompat(); stopSelf() }
             } catch (e: Exception) {
                 log("Ошибка: ${e.message}")
                 if (gen == generation) main.post { shutdown("Ошибка"); stopForegroundCompat(); stopSelf() }
@@ -201,7 +222,7 @@ class ZustService : VpnService() {
     }
 
     /** Запускает tor с этими мостами. true - подключился (tor продолжает работать). */
-    private fun runTor(gen: Int, bridges: List<String>): Boolean {
+    private fun runTor(gen: Int, bridges: List<String>, stallMs: Long = STALL_MS, quick: Boolean = false): Boolean {
         killTor()
         val torrc = File(dir, "torrc")
         torrc.writeText(config(bridges))
@@ -209,6 +230,7 @@ class ZustService : VpnService() {
             .directory(dir).redirectErrorStream(true).start()
         tor = p
         lastProgressAt = System.currentTimeMillis()
+        val startedAt = lastProgressAt
         progress = 0
         publish()
         val bootstrap = Regex("""Bootstrapped (\d+)%""")
@@ -240,8 +262,16 @@ class ZustService : VpnService() {
                 log("tor завершился (код ${p.exitValue()})")
                 return false
             }
-            if (System.currentTimeMillis() - lastProgressAt > STALL_MS) {
-                log("Подключение зависло на ${progress}% - пробую другие мосты")
+            val now = System.currentTimeMillis()
+            val stall = when {
+                progress == 0 && quick -> STALL_ZERO_MS
+                progress >= 25 -> maxOf(stallMs, STALL_CONSENSUS_MS)
+                else -> stallMs
+            }
+            val limit = if (quick && progress < 50) BATCH_LIMIT_MS else RUN_LIMIT_MS
+            if (now - lastProgressAt > stall || now - startedAt > limit) {
+                log(if (now - lastProgressAt > stall) "Подключение зависло на ${progress}% - пробую другие мосты"
+                    else "Подключение идёт слишком долго - пробую другие мосты")
                 killTor()
                 return false
             }
@@ -256,7 +286,10 @@ class ZustService : VpnService() {
         thread(name = "zust-bridges") {
             Thread.sleep(5_000)
             if (gen != generation) return@thread
-            val fresh = Bridges.fetch(::log, viaTor = true)
+            val found = Bridges.fetch(::log, viaTor = true)
+            val fresh = found.official
+            Bridges.saveSnowflake(dir, found.snowflake)
+            Bridges.saveMeek(dir, found.meek)
             if (fresh.isNotEmpty() && gen == generation) {
                 Bridges.save(dir, Bridges.cached(dir).take(BATCH) + fresh)
                 log("Сохранено ${fresh.size} свежих мостов для следующего подключения")
@@ -273,7 +306,10 @@ class ZustService : VpnService() {
         appendLine("PidFile ${dir.absolutePath}/tor.pid")
         // tor завершится сам, если процесс Z.UST умер (без "осиротевшего" tor)
         appendLine("__OwningControllerProcess ${android.os.Process.myPid()}")
-        appendLine("ClientTransportPlugin obfs4,webtunnel exec $libDir/liblyrebird.so")
+        appendLine("ClientTransportPlugin obfs4,webtunnel,meek_lite exec $libDir/liblyrebird.so")
+        if (bridges.any { Bridges.kind(it) == "snowflake" }) {
+            appendLine("ClientTransportPlugin snowflake exec $libDir/liblyrebird.so")
+        }
         if (bridges.isNotEmpty()) {
             appendLine("UseBridges 1")
             appendLine("UpdateBridgesFromAuthority 0")
@@ -282,7 +318,6 @@ class ZustService : VpnService() {
         appendLine("AvoidDiskWrites 1")
         appendLine("SafeLogging 1")
         appendLine("ClientOnly 1")
-        appendLine("CircuitBuildTimeout 15")
         appendLine("KeepalivePeriod 30")
         appendLine("Log notice stdout")
     }

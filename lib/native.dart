@@ -116,20 +116,21 @@ class Zust extends ChangeNotifier {
     }
   }
 
-  /// Comss DNS: {supported, on, direct}.
-  Future<Map<String, bool>> comssStatus() async {
+  /// Готовый DNS: {supported, current: "comss" / "malw" / "", direct}.
+  Future<Map<String, Object>> dnsStatus() async {
     try {
-      final m = await _method.invokeMapMethod<String, bool>('comssStatus');
+      final m = await _method.invokeMapMethod<String, Object>('dnsStatus');
       return m ?? const {};
     } catch (_) {
       return const {};
     }
   }
 
+  /// id - включить этот DNS, "" - вернуть прежний.
   /// "on" / "off" - переключил сам Z.UST, "manual" - открыты настройки.
-  Future<String> comssSet(bool on) async {
+  Future<String> dnsSet(String id) async {
     try {
-      return await _method.invokeMethod<String>('comssSet', {'on': on}) ?? 'manual';
+      return await _method.invokeMethod<String>('dnsSet', {'id': id}) ?? 'manual';
     } catch (_) {
       return 'manual';
     }
@@ -139,4 +140,26 @@ class Zust extends ChangeNotifier {
   Future<void> openBatterySettings() => _method.invokeMethod('openBatterySettings');
   Future<void> forgetBridges() => _method.invokeMethod('forgetBridges');
   Future<void> openLink(String url) => _method.invokeMethod('openLink', {'url': url});
+
+  /// Версия приложения и основная архитектура процессора (arm64-v8a и т.п.).
+  Future<(String, String)> appInfo() async {
+    final m = await _method.invokeMapMethod<String, String>('appInfo') ?? {};
+    return (m['version'] ?? '', m['abi'] ?? '');
+  }
+
+  /// Прокси для Telegram с mtproxy.bar.
+  Future<List<TgProxy>> proxies() async {
+    final list = await _method.invokeListMethod<Map>('proxies') ?? [];
+    return list
+        .map((m) => TgProxy(m['host'] as String, m['port'] as String, m['secret'] as String, m['country'] as String))
+        .toList();
+  }
+}
+
+class TgProxy {
+  final String host, port, secret, country;
+  TgProxy(this.host, this.port, this.secret, this.country);
+
+  String get link =>
+      Uri(scheme: 'tg', host: 'proxy', queryParameters: {'server': host, 'port': port, 'secret': secret}).toString();
 }

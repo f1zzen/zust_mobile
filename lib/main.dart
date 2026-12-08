@@ -6,6 +6,7 @@ import 'native.dart';
 import 'pages/about.dart';
 import 'pages/home.dart';
 import 'pages/settings.dart';
+import 'pages/update.dart';
 import 'theme.dart';
 import 'widgets/ui.dart';
 
@@ -55,6 +56,9 @@ class Prefs extends ChangeNotifier {
 
   String get newsSeen => _p.getString('news_seen') ?? '';
   void setNewsSeen(String id) => _p.setString('news_seen', id);
+
+  String get updateSeen => _p.getString('update_seen') ?? '';
+  void setUpdateSeen(String v) => _p.setString('update_seen', v);
 
   void setVpn(bool v) {
     vpn = v;
@@ -123,10 +127,21 @@ class _ShellState extends State<Shell> {
   @override
   void initState() {
     super.initState();
-    // новую новость показываем один раз
-    info.load().then((_) {
-      if (mounted && info.newsId.isNotEmpty && info.newsId != prefs.newsSeen) showAbout(context, 0);
-    });
+    _startup();
+  }
+
+  /// Новость и "Что нового" показываются по одному разу, по очереди.
+  Future<void> _startup() async {
+    var (version, abi) = ('', '');
+    try {
+      (version, abi) = await zust.appInfo();
+    } catch (_) {}
+    await Future.wait([info.load(), if (version.isNotEmpty) info.checkUpdate(version, abi)]);
+    if (!mounted) return;
+    if (info.newsId.isNotEmpty && info.newsId != prefs.newsSeen) await showAbout(context, 0);
+    if (!mounted || info.updateVersion.isEmpty || info.updateVersion == prefs.updateSeen) return;
+    prefs.setUpdateSeen(info.updateVersion);
+    await showUpdate(context);
   }
 
   @override
@@ -138,6 +153,19 @@ class _ShellState extends State<Shell> {
       body: Stack(
         children: [
           if (t.classic) Positioned.fill(child: StarsBackground(animate: t.motion)),
+          if (t.glow.isNotEmpty)
+            Positioned.fill(
+              child: ListenableBuilder(
+                listenable: zust,
+                builder: (_, _) => GlowBackground(
+                  colors: t.glow,
+                  animate: t.motion && t.wave,
+                  // в "Волне" пятна ярче, когда обход работает
+                  lit: !t.wave ? .8 : const [.55, .8, 1.0][zust.state.index],
+                  dim: t.wave ? .5 : 0,
+                ),
+              ),
+            ),
           SafeArea(
             bottom: false,
             // телевизор и планшет: колонка по центру, а не на всю ширину

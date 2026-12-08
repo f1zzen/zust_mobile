@@ -103,7 +103,9 @@ class _PickerDialogState extends State<_PickerDialog> {
               radius: 11,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: [for (var h = 0; h <= 360; h += 60) HSVColor.fromAHSV(1, h % 360, 1, 1).toColor()]),
+                  gradient: LinearGradient(
+                    colors: [for (var h = 0; h <= 360; h += 60) HSVColor.fromAHSV(1, h % 360, 1, 1).toColor()],
+                  ),
                 ),
               ),
             ),

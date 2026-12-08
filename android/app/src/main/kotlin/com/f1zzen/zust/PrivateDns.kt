@@ -11,20 +11,27 @@ import android.os.Build
 import android.provider.Settings
 
 /**
- * Comss.one DNS через системный "Частный DNS" (Android 9+): открывает ChatGPT, Claude и др.
- * Включить сам Z.UST может только с правом WRITE_SECURE_SETTINGS (выдаётся через adb),
- * иначе открываем настройки и копируем адрес.
+ * Готовые DNS (Comss.one, dns.malw.link) через системный "Частный DNS" (Android 9+):
+ * открывают ChatGPT, Claude и др. Включить сам Z.UST может только с правом
+ * WRITE_SECURE_SETTINGS (выдаётся через adb), иначе открываем настройки и копируем адрес.
  */
-object Comss {
-    const val HOST = "dns.comss.one"
+object PrivateDns {
+    /** id → адрес DNS-over-TLS; те же провайдеры, что на ПК */
+    val HOSTS = mapOf("comss" to "dns.comss.one", "malw" to "dns.malw.link")
 
     fun supported() = Build.VERSION.SDK_INT >= 28
 
     fun canWrite(ctx: Context) =
         ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
 
-    fun enabled(ctx: Context): Boolean {
-        if (!supported()) return false
+    /** id нашего DNS, который сейчас стоит в системе, или "". */
+    fun current(ctx: Context): String {
+        if (!supported()) return ""
+        val host = systemHost(ctx)
+        return HOSTS.entries.firstOrNull { it.value == host }?.key ?: ""
+    }
+
+    private fun systemHost(ctx: Context): String? {
         val spec = try {
             if (Settings.Global.getString(ctx.contentResolver, "private_dns_mode") == "hostname")
                 Settings.Global.getString(ctx.contentResolver, "private_dns_specifier")
@@ -32,25 +39,26 @@ object Comss {
         } catch (_: Exception) {
             null
         }
-        if (spec != null) return spec == HOST
+        if (spec != null) return spec
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
-        return cm.getLinkProperties(cm.activeNetwork)?.privateDnsServerName == HOST
+        return cm.getLinkProperties(cm.activeNetwork)?.privateDnsServerName
     }
 
-    /** "on" / "off" - переключили сами, "manual" - открыты настройки. */
-    fun set(ctx: Context, on: Boolean): String {
+    /** id - включить этот DNS, "" - вернуть прежний. "on" / "off" - переключили сами, "manual" - открыты настройки. */
+    fun set(ctx: Context, id: String): String {
+        val host = HOSTS[id]
         if (canWrite(ctx)) {
             val r = ctx.contentResolver
             val p = ctx.getSharedPreferences("zust", Context.MODE_PRIVATE)
-            if (on) {
+            if (host != null) {
                 // прежний DNS вернём при выключении
-                if (!enabled(ctx)) {
+                if (current(ctx).isEmpty()) {
                     p.edit()
                         .putString("dns_mode", Settings.Global.getString(r, "private_dns_mode") ?: "opportunistic")
                         .putString("dns_spec", Settings.Global.getString(r, "private_dns_specifier") ?: "")
                         .apply()
                 }
-                Settings.Global.putString(r, "private_dns_specifier", HOST)
+                Settings.Global.putString(r, "private_dns_specifier", host)
                 Settings.Global.putString(r, "private_dns_mode", "hostname")
                 return "on"
             }
@@ -58,9 +66,9 @@ object Comss {
             Settings.Global.putString(r, "private_dns_mode", p.getString("dns_mode", "opportunistic") ?: "opportunistic")
             return "off"
         }
-        if (on) {
+        if (host != null) {
             ctx.getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText("Comss DNS", HOST))
+                .setPrimaryClip(ClipData.newPlainText("DNS", host))
         }
         for (action in listOf(Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_SETTINGS)) {
             try {

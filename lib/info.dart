@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 /// Новости, спонсоры и сообщество - из того же гиста, что и у версии для ПК.
 const _gist = 'https://gist.githubusercontent.com/f1zzen/92a5742eb95e6e1922b268e9dd586f45/raw/';
+
+/// Сервер Z.UST: копия GitHub для тех, у кого GitHub не открывается.
+const worker = 'https://api.f1zzen.lol';
 
 class Person {
   final String name, note;
@@ -24,6 +28,81 @@ class Info extends ChangeNotifier {
   ];
 
   String get newsId => newsTitle.isEmpty ? '' : '$newsTitle\n$newsBody';
+
+  /// Новая версия приложения: номер (пусто - обновлений нет) и что в ней нового.
+  String version = '', updateVersion = '', updateNotes = '';
+  String _abi = '';
+
+  /// APK под этот телефон из последнего релиза - через сервер Z.UST.
+  String get updateUrl {
+    final abi = const ['arm64-v8a', 'armeabi-v7a', 'x86_64'].contains(_abi) ? _abi : 'arm64-v8a';
+    return '$worker/dl/zust_mobile/Z.UST-android-$abi.apk';
+  }
+
+  Future<String?> _fetch(String url, {String? ua}) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    try {
+      final req = await client.getUrl(Uri.parse(url));
+      if (ua != null) req.headers.set(HttpHeaders.userAgentHeader, ua);
+      final res = await req.close().timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) return null;
+      return await res.transform(utf8.decoder).join();
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Последний релиз с GitHub или через сервер Z.UST - кто ответит первым.
+  Future<void> checkUpdate(String current, String abi) async {
+    version = current;
+    _abi = abi;
+    final done = Completer<Map<String, dynamic>?>();
+    var left = 2;
+    void take(String? body) {
+      left--;
+      try {
+        final j = jsonDecode(body ?? '') as Map<String, dynamic>;
+        if (j['tag_name'] is String && !done.isCompleted) return done.complete(j);
+      } catch (_) {}
+      if (left == 0 && !done.isCompleted) done.complete(null);
+    }
+
+    _fetch('https://api.github.com/repos/f1zzen/zust_mobile/releases/latest', ua: 'Z.UST').then(take);
+    // воркер пропускает только этот User-Agent
+    _fetch('$worker/release/mobile', ua: 'Zust/1.0').then(take);
+    final j = await done.future;
+    if (j == null) return;
+    final v = (j['tag_name'] as String).replaceFirst('v', '');
+    if (!newer(v, current)) return;
+    updateVersion = v;
+    updateNotes = releaseNotes('${j['body'] ?? ''}');
+    notifyListeners();
+  }
+
+  /// 1.0.10 > 1.0.9; "+3" и "-beta" не учитываются.
+  static bool newer(String a, String b) {
+    List<int> parse(String v) => v.split(RegExp(r'[-+]')).first.split('.').map((p) => int.tryParse(p) ?? 0).toList();
+    final x = parse(a), y = parse(b);
+    for (var i = 0; i < 3; i++) {
+      final d = (i < x.length ? x[i] : 0) - (i < y.length ? y[i] : 0);
+      if (d != 0) return d > 0;
+    }
+    return false;
+  }
+
+  /// Текст релиза без таблицы со ссылками на скачивание и строки про контрольные суммы.
+  static String releaseNotes(String body) {
+    final out = <String>[];
+    var skip = false;
+    for (final line in body.split('\n')) {
+      if (line.startsWith('#')) skip = line.replaceFirst(RegExp(r'^#+\s*'), '').trim() == 'Скачать';
+      if (skip || line.contains('SHA256SUMS') || line.trimLeft().startsWith('<')) continue;
+      out.add(line);
+    }
+    return _plain(out.join('\n')).replaceAll(RegExp(r'\n{3,}'), '\n\n');
+  }
 
   Future<String?> _get(String file) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);

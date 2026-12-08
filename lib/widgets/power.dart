@@ -15,15 +15,17 @@ class PowerButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ZThemeScope.of(context);
-    final button = switch (t.style) {
-      ZStyle.m3e => _PowerM3E(state: state, onTap: onTap),
-      ZStyle.warm => _PowerWarm(state: state, onTap: onTap),
-      ZStyle.mono => _PowerMono(state: state, progress: progress, onTap: onTap),
-      ZStyle.classic => _Reactor(state: state, progress: progress, onTap: onTap),
-      ZStyle.lite => _PowerCircle(state: state, onTap: onTap),
-    };
+    final button = t.wave
+        ? _PowerWave(state: state, onTap: onTap)
+        : switch (t.base) {
+            ZStyle.m3e => _PowerM3E(state: state, onTap: onTap),
+            ZStyle.warm => _PowerWarm(state: state, onTap: onTap),
+            ZStyle.mono => _PowerMono(state: state, progress: progress, onTap: onTap),
+            ZStyle.classic => _Reactor(state: state, progress: progress, onTap: onTap),
+            _ => _PowerCircle(state: state, onTap: onTap),
+          };
     // пульт: на телевизоре кнопка включения выбрана сразу
-    return ZFocus(onTap: state == 1 ? () {} : onTap, radius: t.classic || t.mono ? null : 999, autofocus: true, child: button);
+    return ZFocus(onTap: onTap, radius: t.classic || t.mono ? null : 999, autofocus: true, child: button);
   }
 }
 
@@ -80,7 +82,7 @@ class _PowerM3EState extends State<_PowerM3E> with SingleTickerProviderStateMixi
       onTapDown: (_) => setState(() => down = true),
       onTapUp: (_) => setState(() => down = false),
       onTapCancel: () => setState(() => down = false),
-      onTap: busy ? null : widget.onTap,
+      onTap: widget.onTap,
       child: SizedBox(
         width: 280,
         height: 280,
@@ -122,7 +124,11 @@ class _PowerM3EState extends State<_PowerM3E> with SingleTickerProviderStateMixi
                   child: AnimatedScale(
                     scale: down ? .85 : 1,
                     duration: t.fast,
-                    child: Icon(Icons.power_settings_new_rounded, size: 64, color: on ? t.onPrimary : t.onSurfaceVariant),
+                    child: Icon(
+                      Icons.power_settings_new_rounded,
+                      size: 64,
+                      color: on ? t.onPrimary : t.onSurfaceVariant,
+                    ),
                   ),
                 ),
               );
@@ -219,7 +225,11 @@ class _CookiePainter extends CustomPainter {
           ..shader = LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [brighter(t.primary, .18), t.primary, darker(t.primary, .28)].map((x) => x.withValues(alpha: fill)).toList(),
+            colors: [
+              brighter(t.primary, .18),
+              t.primary,
+              darker(t.primary, .28),
+            ].map((x) => x.withValues(alpha: fill)).toList(),
           ).createShader(rect),
       );
     }
@@ -252,7 +262,7 @@ class _PowerWarm extends StatelessWidget {
     final t = ZThemeScope.of(context);
     final on = state == 2, busy = state == 1;
     return GestureDetector(
-      onTap: busy ? null : onTap,
+      onTap: onTap,
       child: AnimatedContainer(
         duration: t.slow,
         curve: Curves.easeInOut,
@@ -307,7 +317,7 @@ class _PowerMonoState extends State<_PowerMono> with SingleTickerProviderStateMi
     final on = widget.state == 2, busy = widget.state == 1;
     syncClock(t.motion && busy);
     return GestureDetector(
-      onTap: busy ? null : widget.onTap,
+      onTap: widget.onTap,
       child: AnimatedBuilder(
         animation: clock,
         builder: (_, _) {
@@ -349,7 +359,7 @@ class _PowerCircle extends StatelessWidget {
     final t = ZThemeScope.of(context);
     final on = state == 2;
     return GestureDetector(
-      onTap: state == 1 ? null : onTap,
+      onTap: onTap,
       child: Container(
         width: 180,
         height: 180,
@@ -388,7 +398,7 @@ class _ReactorState extends State<_Reactor> with SingleTickerProviderStateMixin,
       onTapDown: (_) => setState(() => down = true),
       onTapUp: (_) => setState(() => down = false),
       onTapCancel: () => setState(() => down = false),
-      onTap: busy ? null : widget.onTap,
+      onTap: widget.onTap,
       child: AnimatedScale(
         scale: down ? .97 : 1,
         duration: t.fast,
@@ -410,7 +420,11 @@ class _ReactorState extends State<_Reactor> with SingleTickerProviderStateMixin,
                 children: [
                   Center(
                     child: busy
-                        ? SizedBox(width: 34, height: 34, child: CircularProgressIndicator(strokeWidth: 2.5, color: t.primary))
+                        ? SizedBox(
+                            width: 34,
+                            height: 34,
+                            child: CircularProgressIndicator(strokeWidth: 2.5, color: t.primary),
+                          )
                         : Text(
                             on ? '✦' : '✕',
                             style: TextStyle(
@@ -424,7 +438,12 @@ class _ReactorState extends State<_Reactor> with SingleTickerProviderStateMixin,
                     Positioned(
                       left: 0,
                       bottom: 0,
-                      child: AnimatedContainer(duration: t.normal, height: 2, width: 320 * widget.progress / 100, color: t.primary),
+                      child: AnimatedContainer(
+                        duration: t.normal,
+                        height: 2,
+                        width: 320 * widget.progress / 100,
+                        color: t.primary,
+                      ),
                     ),
                 ],
               ),
@@ -467,4 +486,149 @@ class _ReactorPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ReactorPainter o) => true;
+}
+
+// ================= Волна: размытый шарик без значка =================
+// выключено - белый, подключение - пульсирует чаще, работает - ярко-жёлтый.
+
+class _PowerWave extends StatefulWidget {
+  final int state;
+  final VoidCallback onTap;
+  const _PowerWave({required this.state, required this.onTap});
+
+  @override
+  State<_PowerWave> createState() => _PowerWaveState();
+}
+
+class _PowerWaveState extends State<_PowerWave> with SingleTickerProviderStateMixin, _Ticking {
+  bool down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZThemeScope.of(context);
+    syncClock(t.motion);
+    final on = widget.state == 2;
+    return GestureDetector(
+      onTapDown: (_) => setState(() => down = true),
+      onTapUp: (_) => setState(() => down = false),
+      onTapCancel: () => setState(() => down = false),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        scale: down ? .9 : 1,
+        duration: t.normal,
+        curve: const Cubic(.34, 1.56, .64, 1),
+        child: TweenAnimationBuilder<Color?>(
+          tween: ColorTween(end: on ? const Color(0xFFFFD21F) : const Color(0xFFD9D9D9)),
+          duration: t.slow,
+          builder: (_, rim, _) => TweenAnimationBuilder<double>(
+            tween: Tween(
+              end: on
+                  ? 1
+                  : widget.state == 1
+                  ? .6
+                  : .15,
+            ),
+            duration: t.slow,
+            builder: (_, lit, _) => AnimatedBuilder(
+              animation: clock,
+              builder: (_, _) => CustomPaint(
+                size: const Size.square(260),
+                painter: _WavePainter(t, secs, rim!, on, widget.state == 1, lit),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WavePainter extends CustomPainter {
+  final ZTheme t;
+  final double s, lit;
+  final Color rim;
+  final bool on, busy;
+  _WavePainter(this.t, this.s, this.rim, this.on, this.busy, this.lit);
+
+  void blob(Canvas canvas, Offset c, double r, List<Color> colors, List<double> stops) => canvas.drawCircle(
+    c,
+    r,
+    Paint()..shader = RadialGradient(colors: colors, stops: stops).createShader(Rect.fromCircle(center: c, radius: r)),
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final mid = size.center(Offset.zero);
+    final w = size.width;
+    // цветные пятна от акцента вокруг шарика
+    final h = HSVColor.fromColor(t.accent);
+    final sat = max(.55, h.saturation);
+    final spin =
+        s *
+        2 *
+        pi /
+        (busy
+            ? 4
+            : on
+            ? 14
+            : 40);
+    for (final (shift, phase, orbit, dir) in [
+      (0.0, 0.0, .12, 1.0),
+      (70.0, 2.1, .16, 1.0),
+      (200.0, 4.2, .14, -1.0),
+      (300.0, 1.0, .08, .6),
+    ]) {
+      final tint = HSVColor.fromAHSV(1, (h.hue + shift) % 360, sat, 1).toColor();
+      final c = mid + Offset(cos(spin * dir + phase), sin(spin * dir + phase)) * w * orbit;
+      blob(canvas, c, w * .42, [tint.withValues(alpha: .55 * lit), tint.withValues(alpha: 0)], const [0, 1]);
+    }
+    final pulse = .5 + .5 * sin(s * 2 * pi / (busy ? .7 : 2.6));
+    final drift = s * 2 * pi / (busy ? 1.6 : 7);
+    final core = on ? const Color(0xFFFFF3B0) : Colors.white;
+    // сияние вокруг
+    blob(
+      canvas,
+      mid,
+      w * .47,
+      [
+        rim.withValues(alpha: (on ? .55 : .25) * (.75 + .25 * pulse)),
+        rim.withValues(alpha: .08),
+        rim.withValues(alpha: 0),
+      ],
+      const [0, .64, 1],
+    );
+    // несколько мягких пятен рядом дают живую кривую форму
+    for (final (dx, dy, ph, k) in [
+      (1.0, 0.0, 0.0, 1.0),
+      (-.8, .6, 1.9, 1.3),
+      (-.3, -1.0, 3.8, .8),
+      (.6, .9, 5.2, 1.6),
+    ]) {
+      final c = mid + Offset(14 * dx * cos(drift * k + ph), 14 * dy * sin(drift * k + ph) + 8 * sin(drift + ph));
+      blob(
+        canvas,
+        c,
+        (65 + 6 * pulse),
+        [
+          core.withValues(alpha: .9),
+          rim.withValues(alpha: .55),
+          rim.withValues(alpha: .2),
+          rim.withValues(alpha: .05),
+          rim.withValues(alpha: 0),
+        ],
+        const [0, .42, .7, .86, 1],
+      );
+    }
+    // плотное белое ядро
+    blob(
+      canvas,
+      mid,
+      30,
+      [Colors.white, Colors.white.withValues(alpha: .8), Colors.white.withValues(alpha: 0)],
+      const [0, .53, 1],
+    );
+  }
+
+  @override
+  bool shouldRepaint(_WavePainter old) => true;
 }

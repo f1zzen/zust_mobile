@@ -1,12 +1,3 @@
-# Z.UST для Android: проверка и сборка APK.
-#
-# - при каждом push/PR: flutter analyze и сборка; APK во вкладке Actions → Artifacts.
-# - при push тега вида v1.0.0: черновик релиза с подписанными APK.
-#
-# Подпись берётся из секретов репозитория (Settings → Secrets → Actions):
-#   ANDROID_KEYSTORE      - файл ключа .jks в base64
-#   ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
-# Без них APK подписан временным ключом и поверх установленной версии не встанет.
 name: android
 
 on:

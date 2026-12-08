@@ -4,6 +4,7 @@ import '../theme.dart';
 import '../widgets/ui.dart';
 import 'about.dart';
 import 'logs.dart';
+import 'update.dart';
 import '../widgets/color_picker.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -20,12 +21,17 @@ class SettingsPage extends StatelessWidget {
           Text(
             t.t('Настройки'),
             textAlign: t.leftAligned ? TextAlign.left : TextAlign.center,
-            style: TextStyle(fontFamily: t.headingFont, fontSize: t.displaySize * .8, fontWeight: t.headingWeight, color: t.onSurface),
+            style: TextStyle(
+              fontFamily: t.headingFont,
+              fontSize: t.displaySize * .8,
+              fontWeight: t.headingWeight,
+              color: t.onSurface,
+            ),
           ),
           const SizedBox(height: 12),
           const SectionTitle('Тема'),
           _StyleGrid(),
-          if (!t.mono && !t.classic) ...[
+          if (!t.fixedColors) ...[
             const SectionTitle('Цвет'),
             Wrap(
               spacing: 12,
@@ -60,9 +66,11 @@ class SettingsPage extends StatelessWidget {
               children: [
                 SettingRow(
                   title: 'Тёмная тема',
-                  hint: t.classic ? 'В "Классике" всегда тёмная' : null,
+                  hint: t.classic || t.wave || t.preset != null ? 'У этой темы свои цвета' : null,
                   value: t.dark,
-                  onChanged: t.classic ? null : (v) => prefs.setTheme(prefs.theme.copyWith(dark: v)),
+                  onChanged: t.classic || t.wave || t.preset != null
+                      ? null
+                      : (v) => prefs.setTheme(prefs.theme.copyWith(dark: v)),
                 ),
                 SettingRow(
                   title: 'Анимации',
@@ -103,8 +111,18 @@ class SettingsPage extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    ZButton('Батарея', icon: Icons.battery_charging_full_rounded, kind: BtnKind.tonal, onTap: zust.openBatterySettings),
-                    ZButton('Журнал', icon: Icons.receipt_long_rounded, kind: BtnKind.outline, onTap: () => showLogs(context)),
+                    ZButton(
+                      'Батарея',
+                      icon: Icons.battery_charging_full_rounded,
+                      kind: BtnKind.tonal,
+                      onTap: zust.openBatterySettings,
+                    ),
+                    ZButton(
+                      'Журнал',
+                      icon: Icons.receipt_long_rounded,
+                      kind: BtnKind.outline,
+                      onTap: () => showLogs(context),
+                    ),
                   ],
                 ),
               ],
@@ -128,9 +146,9 @@ class SettingsPage extends StatelessWidget {
                   onTap: () async {
                     await zust.forgetBridges();
                     if (context.mounted) {
-                      ScaffoldMessenger.of(
-                        context,
-                      ).showSnackBar(const SnackBar(content: Text('Мосты забыты - при следующем запуске Z.UST найдёт новые')));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Мосты забыты - при следующем запуске Z.UST найдёт новые')),
+                      );
                     }
                   },
                 ),
@@ -149,8 +167,18 @@ class SettingsPage extends StatelessWidget {
                     hint: info.newsTitle.isEmpty ? 'Новостей пока нет' : info.newsTitle,
                     onTap: () => showAbout(context, 0),
                   ),
-                  NavRow(title: 'Спонсоры', hint: 'Те, кто поддержал Z.UST на Boosty', divider: true, onTap: () => showAbout(context, 1)),
-                  NavRow(title: 'Сообщество', hint: 'Те, кто помог проекту', divider: true, onTap: () => showAbout(context, 2)),
+                  NavRow(
+                    title: 'Спонсоры',
+                    hint: 'Те, кто поддержал Z.UST на Boosty',
+                    divider: true,
+                    onTap: () => showAbout(context, 1),
+                  ),
+                  NavRow(
+                    title: 'Сообщество',
+                    hint: 'Те, кто помог проекту',
+                    divider: true,
+                    onTap: () => showAbout(context, 2),
+                  ),
                 ],
               ),
             ),
@@ -166,11 +194,19 @@ class SettingsPage extends StatelessWidget {
                   children: [
                     Text(
                       'Z.UST',
-                      style: TextStyle(fontFamily: t.headingFont, fontSize: 18, fontWeight: t.headingWeight, color: t.onSurface),
+                      style: TextStyle(
+                        fontFamily: t.headingFont,
+                        fontSize: 18,
+                        fontWeight: t.headingWeight,
+                        color: t.onSurface,
+                      ),
                     ),
                     const SizedBox(width: 8),
                     // версия Android-приложения ведётся отдельно от версии для ПК
-                    Text('для Android · v1.0.0', style: TextStyle(fontSize: 13, color: t.onSurfaceVariant)),
+                    Text(
+                      'для Android${info.version.isEmpty ? '' : ' · v${info.version}'}',
+                      style: TextStyle(fontSize: 13, color: t.onSurfaceVariant),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 4),
@@ -179,6 +215,15 @@ class SettingsPage extends StatelessWidget {
                   style: TextStyle(fontSize: 13, color: t.onSurfaceVariant),
                 ),
                 const SizedBox(height: 12),
+                if (info.updateVersion.isNotEmpty) ...[
+                  ZButton(
+                    'Вышла v${info.updateVersion} - что нового',
+                    icon: Icons.system_update_rounded,
+                    expand: true,
+                    onTap: () => showUpdate(context),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 ZButton(
                   'GitHub',
                   icon: Icons.code_rounded,
@@ -204,54 +249,77 @@ class _StyleGrid extends StatelessWidget {
       'imput please don\'t sue me /j',
       'v2 стиль. Как обычно.',
       'Для слабых телефонов',
+      'Живой цветной фон и шарик вместо кнопки',
+      'Тёмно-синяя, спокойная',
+      'Зеленые, приятные градиентные цвета.',
+      'Слишком ярко. Слишком..',
+      'retro . . .',
+    ];
+    // готовые стили - под своей базовой темой, со сдвигом
+    final order = [
+      for (final s in [ZStyle.m3e, ZStyle.warm, ZStyle.mono, ZStyle.classic, ZStyle.lite, ZStyle.wave]) ...[
+        (s.index, false),
+        for (final p in presets.entries)
+          if (p.value.base == s) (p.key.index, true),
+      ],
     ];
     return Column(
       children: [
-        for (var i = 0; i < ZStyle.values.length; i++) ...[
-          ZFocus(
-            onTap: () => prefs.setTheme(prefs.theme.copyWith(style: ZStyle.values[i])),
-            child: GestureDetector(
+        for (final (i, sub) in order) ...[
+          Padding(
+            padding: EdgeInsets.only(left: sub ? 28 : 0),
+            child: ZFocus(
               onTap: () => prefs.setTheme(prefs.theme.copyWith(style: ZStyle.values[i])),
-              child: AnimatedContainer(
-                duration: t.normal,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                decoration: BoxDecoration(
-                  color: t.style.index == i ? t.primaryContainer : (t.m3e ? t.surfaceHigh : t.surface),
-                  borderRadius: BorderRadius.circular(t.radiusM),
-                  border: t.style.index == i
-                      ? Border.all(color: t.mono ? t.onSurface : t.primary, width: 1.5)
-                      : (t.cardBorder || t.mono ? Border.all(color: t.outline) : null),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            styleNames[i],
-                            style: TextStyle(
-                              fontFamily: ['GoogleSans', 'Lora', 'IBMPlexMono', 'Onest', 'Onest'][i],
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: t.style.index == i ? t.onPrimaryContainer : t.onSurface,
+              child: GestureDetector(
+                onTap: () => prefs.setTheme(prefs.theme.copyWith(style: ZStyle.values[i])),
+                child: AnimatedContainer(
+                  duration: t.normal,
+                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: sub ? 10 : 14),
+                  decoration: BoxDecoration(
+                    color: t.style.index == i ? t.primaryContainer : (t.m3e ? t.surfaceHigh : t.surface),
+                    borderRadius: BorderRadius.circular(t.radiusM),
+                    border: t.style.index == i
+                        ? Border.all(color: t.mono ? t.onSurface : t.primary, width: 1.5)
+                        : (t.cardBorder || t.mono ? Border.all(color: t.outline) : null),
+                  ),
+                  child: Row(
+                    children: [
+                      if (sub) ...[
+                        Icon(Icons.subdirectory_arrow_right_rounded, size: 18, color: t.onSurfaceVariant),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              styleNames[i],
+                              style: TextStyle(
+                                fontFamily: ZTheme(style: ZStyle.values[i]).headingFont,
+                                fontSize: sub ? 15 : 16,
+                                fontWeight: FontWeight.w600,
+                                color: t.style.index == i ? t.onPrimaryContainer : t.onSurface,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            hints[i],
-                            style: TextStyle(fontSize: 12, color: t.style.index == i ? t.onPrimaryContainer : t.onSurfaceVariant),
-                          ),
-                        ],
+                            const SizedBox(height: 2),
+                            Text(
+                              hints[i],
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.style.index == i ? t.onPrimaryContainer : t.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    if (t.style.index == i) Icon(Icons.check_circle_rounded, color: t.mono ? t.onSurface : t.primary),
-                  ],
+                      if (t.style.index == i) Icon(Icons.check_circle_rounded, color: t.mono ? t.onSurface : t.primary),
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          SizedBox(height: sub ? 6 : 8),
         ],
       ],
     );
@@ -296,7 +364,9 @@ class _OwnColor extends StatelessWidget {
           height: 44,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            gradient: SweepGradient(colors: [for (var h = 0; h <= 360; h += 60) HSVColor.fromAHSV(1, h % 360, 1, 1).toColor()]),
+            gradient: SweepGradient(
+              colors: [for (var h = 0; h <= 360; h += 60) HSVColor.fromAHSV(1, h % 360, 1, 1).toColor()],
+            ),
             border: own ? Border.all(color: t.onSurface, width: 3) : null,
           ),
           alignment: Alignment.center,

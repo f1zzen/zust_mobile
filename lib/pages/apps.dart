@@ -13,7 +13,7 @@ void showAppPicker(BuildContext context) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: t.classic ? const Color(0xFF0E0718) : t.surface,
+    backgroundColor: t.sheet,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(t.radiusL))),
     builder: (_) => ZThemeScope(theme: t, child: const _Picker()),
   );
@@ -45,9 +45,12 @@ class _PickerState extends State<_Picker> {
   @override
   Widget build(BuildContext context) {
     final t = ZThemeScope.of(context);
-    final list = (apps ?? []).where((a) => query.isEmpty || a.name.toLowerCase().contains(query) || a.package.contains(query)).toList()
-      // выбранные - сверху
-      ..sort((a, b) => (chosen.contains(b.package) ? 1 : 0) - (chosen.contains(a.package) ? 1 : 0));
+    final list =
+        (apps ?? [])
+            .where((a) => query.isEmpty || a.name.toLowerCase().contains(query) || a.package.contains(query))
+            .toList()
+          // выбранные - сверху
+          ..sort((a, b) => (chosen.contains(b.package) ? 1 : 0) - (chosen.contains(a.package) ? 1 : 0));
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: .85,
@@ -67,7 +70,12 @@ class _PickerState extends State<_Picker> {
                 Expanded(
                   child: Text(
                     t.t('Приложения через TOR'),
-                    style: TextStyle(fontFamily: t.headingFont, fontSize: 20, fontWeight: t.headingWeight, color: t.onSurface),
+                    style: TextStyle(
+                      fontFamily: t.headingFont,
+                      fontSize: 20,
+                      fontWeight: t.headingWeight,
+                      color: t.onSurface,
+                    ),
                   ),
                 ),
                 if (chosen.isNotEmpty)
@@ -142,7 +150,8 @@ class _PickerState extends State<_Picker> {
                               ExcludeFocus(
                                 child: ZSwitch(
                                   value: on,
-                                  onChanged: (_) => setState(() => on ? chosen.remove(a.package) : chosen.add(a.package)),
+                                  onChanged: (_) =>
+                                      setState(() => on ? chosen.remove(a.package) : chosen.add(a.package)),
                                 ),
                               ),
                             ],

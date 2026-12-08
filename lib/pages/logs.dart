@@ -8,7 +8,7 @@ void showLogs(BuildContext context) {
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: t.classic ? const Color(0xFF0E0718) : t.surface,
+    backgroundColor: t.sheet,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(t.radiusL))),
     builder: (_) => ZThemeScope(
       theme: t,
@@ -27,7 +27,12 @@ void showLogs(BuildContext context) {
                     Expanded(
                       child: Text(
                         t.t('Журнал'),
-                        style: TextStyle(fontFamily: t.headingFont, fontSize: 20, fontWeight: t.headingWeight, color: t.onSurface),
+                        style: TextStyle(
+                          fontFamily: t.headingFont,
+                          fontSize: 20,
+                          fontWeight: t.headingWeight,
+                          color: t.onSurface,
+                        ),
                       ),
                     ),
                     IconButton(
@@ -55,7 +60,12 @@ void showLogs(BuildContext context) {
                           padding: const EdgeInsets.symmetric(vertical: 3),
                           child: Text(
                             zust.logs[zust.logs.length - 1 - i],
-                            style: TextStyle(fontFamily: 'IBMPlexMono', fontSize: 11.5, color: t.onSurfaceVariant, height: 1.35),
+                            style: TextStyle(
+                              fontFamily: 'IBMPlexMono',
+                              fontSize: 11.5,
+                              color: t.onSurfaceVariant,
+                              height: 1.35,
+                            ),
                           ),
                         ),
                       ),

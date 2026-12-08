@@ -139,7 +139,9 @@ class _ZButtonState extends State<ZButton> {
             height: h,
             padding: const EdgeInsets.symmetric(horizontal: 22),
             decoration: BoxDecoration(
-              color: down && enabled ? Color.lerp(bg == Colors.transparent ? fg.withValues(alpha: 0) : bg, fg, .12) : bg,
+              color: down && enabled
+                  ? Color.lerp(bg == Colors.transparent ? fg.withValues(alpha: 0) : bg, fg, .12)
+                  : bg,
               borderRadius: BorderRadius.circular(radius),
               border: k == BtnKind.outline ? Border.all(color: t.outline.withValues(alpha: .4)) : null,
             ),
@@ -202,7 +204,10 @@ class Separator extends StatelessWidget {
           line,
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text(text.toUpperCase(), style: TextStyle(fontSize: 11, letterSpacing: 1.2, color: Colors.white.withValues(alpha: .35))),
+            child: Text(
+              text.toUpperCase(),
+              style: TextStyle(fontSize: 11, letterSpacing: 1.2, color: Colors.white.withValues(alpha: .35)),
+            ),
           ),
           line,
         ],
@@ -326,7 +331,14 @@ class SettingRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
   final bool divider;
-  const SettingRow({super.key, required this.title, this.hint, required this.value, this.onChanged, this.divider = false});
+  const SettingRow({
+    super.key,
+    required this.title,
+    this.hint,
+    required this.value,
+    this.onChanged,
+    this.divider = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -489,4 +501,93 @@ class NavRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Фон со свечением ("Волна", готовые стили): первый цвет - заливка, остальные - мягкие пятна.
+class GlowBackground extends StatefulWidget {
+  final List<Color> colors;
+  final bool animate;
+  final double lit, dim;
+  const GlowBackground({super.key, required this.colors, this.animate = true, this.lit = .8, this.dim = 0});
+
+  @override
+  State<GlowBackground> createState() => _GlowBackgroundState();
+}
+
+class _GlowBackgroundState extends State<GlowBackground> with SingleTickerProviderStateMixin {
+  late final AnimationController c = AnimationController(vsync: this, duration: const Duration(seconds: 30));
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.animate) c.repeat();
+  }
+
+  @override
+  void didUpdateWidget(GlowBackground old) {
+    super.didUpdateWidget(old);
+    widget.animate ? (c.isAnimating ? null : c.repeat()) : c.stop();
+  }
+
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: TweenAnimationBuilder<double>(
+      tween: Tween(end: widget.lit),
+      duration: const Duration(milliseconds: 600),
+      builder: (_, lit, _) =>
+          CustomPaint(painter: _GlowPainter(c, widget.colors, lit, widget.dim), size: Size.infinite),
+    ),
+  );
+}
+
+class _GlowPainter extends CustomPainter {
+  final Animation<double> a;
+  final List<Color> colors;
+  final double lit, dim;
+  _GlowPainter(this.a, this.colors, this.lit, this.dim) : super(repaint: a);
+
+  // центр пятна в долях экрана, размах движения, скорость и сдвиг фазы
+  static const _spots = [
+    (.2, .25, .12, 1.0, 0.0),
+    (.8, .3, .1, -1.0, pi / 2),
+    (.65, .85, .14, 1.4, 3.5),
+    (.15, .9, .1, -.7, .5),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = colors.first);
+    final t = a.value * 2 * pi;
+    final r = max(size.width, size.height) * .45;
+    for (var i = 1; i < colors.length && i <= _spots.length; i++) {
+      final (cx, cy, swing, speed, phase) = _spots[i - 1];
+      final ang = t * speed + phase;
+      final center = Offset(size.width * (cx + swing * cos(ang)), size.height * (cy + swing * sin(ang * .8)));
+      final tint = colors[i];
+      canvas.drawCircle(
+        center,
+        r,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              tint.withValues(alpha: .85 * lit),
+              tint.withValues(alpha: .35 * lit),
+              tint.withValues(alpha: 0),
+            ],
+            stops: const [0, .5, 1],
+          ).createShader(Rect.fromCircle(center: center, radius: r)),
+      );
+    }
+    // мягкое затемнение, чтобы читался текст
+    if (dim > 0) canvas.drawRect(Offset.zero & size, Paint()..color = Colors.black.withValues(alpha: dim));
+  }
+
+  @override
+  bool shouldRepaint(_GlowPainter old) => old.lit != lit || old.dim != dim || old.colors != colors;
 }

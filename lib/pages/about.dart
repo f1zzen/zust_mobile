@@ -10,7 +10,7 @@ Future<void> showAbout(BuildContext context, int tab) async {
   await showModalBottomSheet(
     context: context,
     isScrollControlled: true,
-    backgroundColor: t.classic ? const Color(0xFF0E0718) : t.surface,
+    backgroundColor: t.sheet,
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(t.radiusL))),
     builder: (_) => ZThemeScope(theme: t, child: _About(tab)),
   );
@@ -49,11 +49,23 @@ class _AboutState extends State<_About> {
           children: [
             Text(
               t.t(title),
-              style: TextStyle(fontFamily: t.headingFont, fontSize: 22, fontWeight: t.headingWeight, color: t.onSurface),
+              style: TextStyle(
+                fontFamily: t.headingFont,
+                fontSize: 22,
+                fontWeight: t.headingWeight,
+                color: t.onSurface,
+              ),
             ),
-            if (hint.isNotEmpty) ...[const SizedBox(height: 4), Text(hint, style: TextStyle(fontSize: 13, color: t.onSurfaceVariant))],
+            if (hint.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(hint, style: TextStyle(fontSize: 13, color: t.onSurfaceVariant)),
+            ],
             const SizedBox(height: 14),
-            Segmented(items: const ['Новости', 'Спонсоры', 'Сообщество'], selected: tab, onChanged: (i) => setState(() => tab = i)),
+            Segmented(
+              items: const ['Новости', 'Спонсоры', 'Сообщество'],
+              selected: tab,
+              onChanged: (i) => setState(() => tab = i),
+            ),
             const SizedBox(height: 16),
             if (tab == 0)
               Text(

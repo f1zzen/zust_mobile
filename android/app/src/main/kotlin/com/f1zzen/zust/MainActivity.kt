@@ -104,10 +104,20 @@ class MainActivity : FlutterActivity() {
                     val list = installedApps()
                     runOnUiThread { result.success(list) }
                 }
-                "comssStatus" -> result.success(
-                    mapOf("supported" to Comss.supported(), "on" to Comss.enabled(this), "direct" to Comss.canWrite(this))
+                "proxies" -> thread {
+                    val r = runCatching { Proxies.fetch() }
+                    runOnUiThread {
+                        r.fold({ result.success(it) }, { result.error("proxies", it.message, null) })
+                    }
+                }
+                "dnsStatus" -> result.success(
+                    mapOf(
+                        "supported" to PrivateDns.supported(),
+                        "current" to PrivateDns.current(this),
+                        "direct" to PrivateDns.canWrite(this),
+                    )
                 )
-                "comssSet" -> result.success(Comss.set(this, call.argument<Boolean>("on") == true))
+                "dnsSet" -> result.success(PrivateDns.set(this, call.argument<String>("id") ?: ""))
                 "batteryOptimized" -> {
                     val pm = getSystemService(PowerManager::class.java)
                     result.success(!pm.isIgnoringBatteryOptimizations(packageName))
@@ -131,6 +141,12 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(null)
                 }
+                "appInfo" -> result.success(
+                    mapOf(
+                        "version" to (packageManager.getPackageInfo(packageName, 0).versionName ?: ""),
+                        "abi" to (android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: ""),
+                    )
+                )
                 "openLink" -> {
                     val url = call.argument<String>("url") ?: ""
                     if (url.startsWith("https://") || url.startsWith("tg://")) {
