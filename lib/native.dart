@@ -26,6 +26,10 @@ class Zust extends ChangeNotifier {
   final List<String> logs = [];
   StreamSubscription? _sub;
 
+  /// WARP не подключился и TOR может помочь (сервис уже остановлен).
+  final _warpFailed = StreamController<void>.broadcast();
+  Stream<void> get warpFailed => _warpFailed.stream;
+
   /// Нажали "включить", но сервис ещё не ответил (или ждём согласия на VPN).
   bool pending = false;
 
@@ -45,7 +49,7 @@ class Zust extends ChangeNotifier {
       tx = (m['tx'] as int?) ?? 0;
       final line = m['line'] as String?;
       if (line != null) {
-        logs.add(line);
+        logs.add(m['entry'] as String? ?? line);
         if (logs.length > 400) logs.removeRange(0, logs.length - 400);
         lastLog = line;
         if (line == 'VPN не разрешён') pending = false;
@@ -54,19 +58,25 @@ class Zust extends ChangeNotifier {
       }
       if (state != TorState.off) pending = false;
       notifyListeners();
+      if (m['warp_failed'] == true) _warpFailed.add(null);
     });
   }
 
   @override
   void dispose() {
     _sub?.cancel();
+    _warpFailed.close();
     super.dispose();
   }
 
-  Future<void> start({required bool vpn, required List<String> apps}) async {
+  Future<void> start({required bool vpn, required String engine, required List<String> apps}) async {
     pending = true;
     notifyListeners();
-    final r = await _method.invokeMethod<String>('start', {'mode': vpn ? 'vpn' : 'proxy', 'apps': apps});
+    final r = await _method.invokeMethod<String>('start', {
+      'mode': vpn ? 'vpn' : 'proxy',
+      'engine': engine,
+      'apps': apps,
+    });
     if (r == 'novpn') {
       pending = false;
       noVpn = true;
@@ -101,9 +111,9 @@ class Zust extends ChangeNotifier {
   }
 
   /// Режим для кнопки в шторке.
-  Future<void> saveMode(bool vpn, List<String> apps) async {
+  Future<void> saveMode(bool vpn, List<String> apps, String engine) async {
     try {
-      await _method.invokeMethod('saveMode', {'mode': vpn ? 'vpn' : 'proxy', 'apps': apps});
+      await _method.invokeMethod('saveMode', {'mode': vpn ? 'vpn' : 'proxy', 'apps': apps, 'engine': engine});
     } catch (_) {}
   }
 
@@ -142,6 +152,8 @@ class Zust extends ChangeNotifier {
   Future<void> openLink(String url) => _method.invokeMethod('openLink', {'url': url});
 
   /// Версия приложения и основная архитектура процессора (arm64-v8a и т.п.).
+  Future<void> share(String text) => _method.invokeMethod('share', {'text': text});
+
   Future<(String, String)> appInfo() async {
     final m = await _method.invokeMapMethod<String, String>('appInfo') ?? {};
     return (m['version'] ?? '', m['abi'] ?? '');

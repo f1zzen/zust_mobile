@@ -221,7 +221,10 @@ class Segmented extends StatelessWidget {
   final List<String> items;
   final int selected;
   final ValueChanged<int> onChanged;
-  const Segmented({super.key, required this.items, required this.selected, required this.onChanged});
+
+  /// Галочка у выбранного; без неё длинные подписи не обрезаются.
+  final bool check;
+  const Segmented({super.key, required this.items, required this.selected, required this.onChanged, this.check = true});
 
   @override
   Widget build(BuildContext context) {
@@ -255,7 +258,7 @@ class Segmented extends StatelessWidget {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          if (i == selected && !t.mono) ...[
+                          if (i == selected && !t.mono && check) ...[
                             Icon(Icons.check_rounded, size: 16, color: t.onPrimaryContainer),
                             const SizedBox(width: 6),
                           ],

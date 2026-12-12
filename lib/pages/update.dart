@@ -1,18 +1,13 @@
 import 'package:flutter/material.dart';
 import '../main.dart';
 import '../theme.dart';
+import '../widgets/motion.dart';
 import '../widgets/ui.dart';
 
 /// "Что нового": вышла новая версия, кнопка скачивает APK под этот телефон.
 Future<void> showUpdate(BuildContext context) {
   final t = ZThemeScope.of(context);
-  return showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: t.sheet,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(t.radiusL))),
-    builder: (_) => ZThemeScope(theme: t, child: const _Update()),
-  );
+  return showZSheet(context, ZThemeScope(theme: t, child: const _Update()));
 }
 
 class _Update extends StatelessWidget {

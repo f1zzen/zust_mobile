@@ -2,16 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../main.dart';
 import '../theme.dart';
+import 'motion.dart';
 import 'ui.dart';
 
 /// Свой акцент: квадрат насыщенности и яркости, полоса оттенка, #hex. Цвет виден сразу,
 /// "Отмена" возвращает прежний.
 Future<void> showColorPicker(BuildContext context) {
   final before = prefs.theme.accent;
-  return showDialog(
-    context: context,
-    builder: (_) => _PickerDialog(before: before),
-  );
+  return showZDialog(context, (_) => _PickerDialog(before: before));
 }
 
 class _PickerDialog extends StatefulWidget {

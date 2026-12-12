@@ -2,18 +2,13 @@ import 'package:flutter/material.dart';
 import '../info.dart';
 import '../main.dart';
 import '../theme.dart';
+import '../widgets/motion.dart';
 import '../widgets/ui.dart';
 
 /// Новости, спонсоры, сообщество - шторка с вкладками.
 Future<void> showAbout(BuildContext context, int tab) async {
   final t = ZThemeScope.of(context);
-  await showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: t.sheet,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(t.radiusL))),
-    builder: (_) => ZThemeScope(theme: t, child: _About(tab)),
-  );
+  await showZSheet(context, ZThemeScope(theme: t, child: _About(tab)));
   if (info.newsId.isNotEmpty) prefs.setNewsSeen(info.newsId);
 }
 

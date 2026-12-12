@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 // новые - только в конец: номер темы хранится в настройках
 enum ZStyle { m3e, warm, mono, classic, lite, wave, nightChat, emerald, luna, nineties }
 
-const styleNames = ['M3E', 'Тёплая', 'Моно', 'Классика', 'Лёгкая', 'Волна', 'M3E++', 'Изумруд', 'Луна', 'XP'];
+const styleNames = ['M3E', 'Тёплая', 'Моно', 'Классика', 'Лёгкая', 'Волна', 'M3E++', 'Сияние', 'Луна', 'XP'];
 
 /// Готовый стиль: формы и поведение берутся у [base], цвета и шрифт - свои.
 class Preset {
@@ -161,21 +161,68 @@ class ZTheme {
   final bool animations;
   final Color accent;
 
+  /// Палитра тёмной M3E: 0 - нейтральная, 1 - яркая, 2 - чёрная.
+  final int tone;
+
   const ZTheme({
     this.style = ZStyle.classic,
     this.darkPref = true,
     this.animations = true,
     this.accent = const Color(0xFF8E6CEF),
+    this.tone = 0,
   });
 
-  ZTheme copyWith({ZStyle? style, bool? dark, bool? animations, Color? accent}) => ZTheme(
+  ZTheme copyWith({ZStyle? style, bool? dark, bool? animations, Color? accent, int? tone}) => ZTheme(
     style: style ?? this.style,
     darkPref: dark ?? darkPref,
     animations: animations ?? this.animations,
     accent: accent ?? this.accent,
+    tone: tone ?? this.tone,
   );
 
-  Preset? get preset => presets[style];
+  /// Выбор палитры есть только у тёмной M3E со своим цветом.
+  bool get hasTones => m3e && !wave && preset == null && dark;
+
+  Preset? get preset => style == ZStyle.emerald ? _glow : presets[style];
+
+  /// "Сияние" (бывший Изумруд): тёмный фон и переливы выбранного цвета.
+  Preset get _glow {
+    // зелёный из списка цветов - ровно прежний Изумруд
+    if (accent.toARGB32() == accents[3].toARGB32()) return presets[ZStyle.emerald]!;
+    final h = HSVColor.fromColor(accent);
+    final sat = h.saturation.clamp(.55, .8);
+    Color at(double shift, double s, double v) => HSVColor.fromAHSV(1, (h.hue + shift) % 360, s, v).toColor();
+    // тёмные оттенки (синий, фиолетовый) тонут в пятнах фона: светлеем до яркости зелёного Изумруда
+    var ps = sat;
+    var primary = at(0, ps, 1);
+    while (primary.computeLuminance() < .3 && ps > .2) {
+      ps -= .05;
+      primary = at(0, ps, 1);
+    }
+    final base = presets[ZStyle.emerald]!;
+    return Preset(
+      base: base.base,
+      dark: true,
+      background: mix(accent, const Color(0xFF0A0A0B), .03),
+      surface: base.surface,
+      surfaceHigh: base.surfaceHigh,
+      onSurface: base.onSurface,
+      onSurfaceVariant: base.onSurfaceVariant,
+      outline: base.outline,
+      primary: primary,
+      onPrimary: darker(primary, 5),
+      primaryContainer: base.primaryContainer,
+      onPrimaryContainer: base.onPrimaryContainer,
+      success: base.success,
+      error: base.error,
+      radius: base.radius,
+      font: base.font,
+      pill: base.pill,
+      border: base.border,
+      // пятна сдвинуты по оттенку, как у Изумруда: бирюза, зелень и синева вокруг зелёного
+      glow: [mix(accent, const Color(0xFF050505), .05), at(50, .85, .48), at(-10, .8, .6), at(80, .92, .56)],
+    );
+  }
 
   /// Формы и поведение: "Волна" - как M3E, готовые стили - как свой базовый.
   ZStyle get base => wave ? ZStyle.m3e : preset?.base ?? style;
@@ -188,7 +235,7 @@ class ZTheme {
   bool get motion => animations && !lite;
 
   /// Тема со своими цветами, где светлую/тёмную и цвет не выбрать.
-  bool get fixedColors => mono || classic || preset != null;
+  bool get fixedColors => mono || classic || (preset != null && style != ZStyle.emerald);
   bool get dark => preset?.dark ?? (darkPref || classic || wave);
 
   /// Цвета фона со свечением; пусто - фон обычный.
@@ -211,8 +258,38 @@ class ZTheme {
   Duration get normal => Duration(milliseconds: motion ? 320 : 0);
   Duration get slow => Duration(milliseconds: motion ? 600 : 0);
 
+  Color? _tone(String role) {
+    if (!hasTones) return null;
+    final h = HSVColor.fromColor(accent);
+    final vivid = HSVColor.fromAHSV(1, h.hue, max(.55, h.saturation), 1).toColor();
+    final (bg, surface, high) = switch (tone) {
+      0 => (
+        mix(accent, const Color(0xFF0F0F11), .02),
+        mix(accent, const Color(0xFF1A1A1D), .03),
+        mix(accent, const Color(0xFF26262A), .04),
+      ),
+      2 => (Colors.black, const Color(0xFF121214), const Color(0xFF1D1D20)),
+      _ => (
+        mix(accent, const Color(0xFF07050B), .12),
+        mix(accent, const Color(0xFF151020), .18),
+        mix(accent, const Color(0xFF231B33), .26),
+      ),
+    };
+    return switch (role) {
+      'bg' => bg,
+      'surface' => surface,
+      'high' => high,
+      'primary' => vivid,
+      'onPrimary' => Colors.white,
+      'container' => tone == 1 ? darker(vivid, .9) : mix(vivid, surface, .5),
+      'onContainer' => Colors.white,
+      _ => null,
+    };
+  }
+
   // ---------- цвета ----------
   Color get background =>
+      _tone('bg') ??
       preset?.background ??
       (wave
           ? Colors.black
@@ -229,6 +306,7 @@ class ZTheme {
           : mix(accent, const Color(0xFFFDFBFF), .05));
 
   Color get surface =>
+      _tone('surface') ??
       preset?.surface ??
       (wave
           ? Colors.white.withValues(alpha: .07)
@@ -245,6 +323,7 @@ class ZTheme {
           : mix(accent, const Color(0xFFF3EFF9), .10));
 
   Color get surfaceHigh =>
+      _tone('high') ??
       preset?.surfaceHigh ??
       (wave
           ? Colors.white.withValues(alpha: .12)
@@ -291,6 +370,7 @@ class ZTheme {
           : Colors.black.withValues(alpha: .13));
 
   Color get primary =>
+      _tone('primary') ??
       preset?.primary ??
       (wave
           ? brighter(accent, .45)
@@ -303,6 +383,7 @@ class ZTheme {
           : darker(accent, .12));
 
   Color get onPrimary =>
+      _tone('onPrimary') ??
       preset?.onPrimary ??
       (wave
           ? Colors.black
@@ -313,6 +394,7 @@ class ZTheme {
           : darker(accent, .70));
 
   Color get primaryContainer =>
+      _tone('container') ??
       preset?.primaryContainer ??
       (wave
           ? Colors.white.withValues(alpha: .14)
@@ -327,6 +409,7 @@ class ZTheme {
           : mix(accent, Colors.white, .24));
 
   Color get onPrimaryContainer =>
+      _tone('onContainer') ??
       preset?.onPrimaryContainer ??
       (wave
           ? Colors.white

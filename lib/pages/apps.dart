@@ -4,19 +4,14 @@ import 'package:flutter/material.dart';
 import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
+import '../widgets/motion.dart';
 import '../widgets/ui.dart';
 
 List<AppInfo>? _cache;
 
 void showAppPicker(BuildContext context) {
   final t = ZThemeScope.of(context);
-  showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: t.sheet,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(t.radiusL))),
-    builder: (_) => ZThemeScope(theme: t, child: const _Picker()),
-  );
+  showZSheet(context, ZThemeScope(theme: t, child: const _Picker()));
 }
 
 class _Picker extends StatefulWidget {
@@ -69,7 +64,7 @@ class _PickerState extends State<_Picker> {
               children: [
                 Expanded(
                   child: Text(
-                    t.t('Приложения через TOR'),
+                    t.t('Приложения через ${prefs.engineName}'),
                     style: TextStyle(
                       fontFamily: t.headingFont,
                       fontSize: 20,
@@ -89,7 +84,9 @@ class _PickerState extends State<_Picker> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Text(
-              chosen.isEmpty ? 'Ничего не выбрано - через TOR пойдут все приложения' : 'Выбрано: ${chosen.length}',
+              chosen.isEmpty
+                  ? 'Ничего не выбрано - через ${prefs.engineName} пойдут все приложения'
+                  : 'Выбрано: ${chosen.length}',
               style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
             ),
           ),

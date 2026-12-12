@@ -2,17 +2,15 @@ import 'package:flutter/material.dart';
 import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
+import '../widgets/motion.dart';
 import '../widgets/ui.dart';
 
 /// Прокси для Telegram (MTProto) - работают без TOR. Список с mtproxy.bar, как на ПК.
 void showProxies(BuildContext context) {
   final t = ZThemeScope.of(context);
-  showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: t.sheet,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(t.radiusL))),
-    builder: (_) => ZThemeScope(
+  showZSheet(
+    context,
+    ZThemeScope(
       theme: t,
       child: DraggableScrollableSheet(
         expand: false,

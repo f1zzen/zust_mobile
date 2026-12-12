@@ -60,7 +60,8 @@ class MainActivity : FlutterActivity() {
                     val mode = call.argument<String>("mode") ?: "proxy"
                     val apps = call.argument<List<String>>("apps") ?: emptyList()
                     getSharedPreferences("zust", MODE_PRIVATE).edit()
-                        .putString("mode", mode).putStringSet("apps", apps.toSet()).apply()
+                        .putString("mode", mode).putStringSet("apps", apps.toSet())
+                        .putString("engine", call.argument<String>("engine") ?: "warp").apply()
                     requestNotifications()
                     if (mode == "vpn") {
                         val consent = VpnService.prepare(this)
@@ -85,11 +86,12 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "status" -> result.success(ZustService.snapshot())
-                // режим для кнопки в шторке: она включает TOR без приложения
+                // режим для кнопки в шторке: она включает Z.UST без приложения
                 "saveMode" -> {
                     getSharedPreferences("zust", MODE_PRIVATE).edit()
                         .putString("mode", call.argument<String>("mode") ?: "proxy")
                         .putStringSet("apps", (call.argument<List<String>>("apps") ?: emptyList()).toSet())
+                        .putString("engine", call.argument<String>("engine") ?: "warp")
                         .apply()
                     result.success(null)
                 }
@@ -147,6 +149,12 @@ class MainActivity : FlutterActivity() {
                         "abi" to (android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: ""),
                     )
                 )
+                "share" -> {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, call.argument<String>("text") ?: "")
+                    startActivity(Intent.createChooser(send, null))
+                    result.success(null)
+                }
                 "openLink" -> {
                     val url = call.argument<String>("url") ?: ""
                     if (url.startsWith("https://") || url.startsWith("tg://")) {
@@ -195,7 +203,7 @@ class MainActivity : FlutterActivity() {
         i.removeExtra(EXTRA_START)
         if (ZustService.state != 0) return
         val p = getSharedPreferences("zust", MODE_PRIVATE)
-        val mode = p.getString("mode", "proxy") ?: "proxy"
+        val mode = p.getString("mode", "vpn") ?: "vpn"
         val apps = p.getStringSet("apps", emptySet())?.toList() ?: emptyList()
         if (mode == "vpn") {
             val consent = VpnService.prepare(this)

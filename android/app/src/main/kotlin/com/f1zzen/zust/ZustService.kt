@@ -23,7 +23,7 @@ import kotlin.concurrent.thread
  * Huawei, Samsung) убивает процесс, как только приложение свёрнуто.
  *
  * Режимы: "proxy" - только SOCKS 127.0.0.1:9050 (Telegram и т.п.), "vpn" - весь трафик
- * выбранных приложений через TOR (tun → hev-socks5-tunnel → SOCKS).
+ * выбранных приложений (tun → hev-socks5-tunnel → SOCKS). SOCKS даёт TOR или WARP (mihomo).
  */
 class ZustService : VpnService() {
 
@@ -54,7 +54,12 @@ class ZustService : VpnService() {
         @Volatile var state = 0; private set
         @Volatile var progress = 0; private set
         @Volatile var mode = "proxy"; private set
+        /** "warp" или "tor" */
+        @Volatile var engine = "warp"; private set
+        /** Строки журнала со временем в начале: "12:40:20 текст". */
         val logs = ArrayList<String>()
+        @Volatile private var lastLine = ""
+        private val clock = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
         val listeners = CopyOnWriteArrayList<(Map<String, Any>) -> Unit>()
         private val main = Handler(Looper.getMainLooper())
 
@@ -68,8 +73,8 @@ class ZustService : VpnService() {
         }
 
         fun snapshot(): Map<String, Any> = mapOf(
-            "state" to state, "progress" to progress, "mode" to mode,
-            "log" to synchronized(logs) { logs.lastOrNull() ?: "" },
+            "state" to state, "progress" to progress, "mode" to mode, "engine" to engine,
+            "log" to lastLine,
             "rx" to if (state == 0) 0L else (uidBytes(true) - rx0).coerceAtLeast(0),
             "tx" to if (state == 0) 0L else (uidBytes(false) - tx0).coerceAtLeast(0),
         )
@@ -88,9 +93,11 @@ class ZustService : VpnService() {
             main.post { listeners.forEach { it(event) } }
         }
 
+        /** Движок (WARP или TOR) берётся из настроек: его сохраняют start и saveMode. */
         fun start(ctx: Context, mode: String, apps: List<String>) {
+            val engine = ctx.getSharedPreferences("zust", Context.MODE_PRIVATE).getString("engine", "warp")
             val i = Intent(ctx, ZustService::class.java).setAction(ACTION_START)
-                .putExtra("mode", mode).putStringArrayListExtra("apps", ArrayList(apps))
+                .putExtra("mode", mode).putExtra("engine", engine).putStringArrayListExtra("apps", ArrayList(apps))
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
         }
 
@@ -100,6 +107,7 @@ class ZustService : VpnService() {
     }
 
     private var tor: Process? = null
+    private var mihomo: Process? = null
     private var tun: ParcelFileDescriptor? = null
     private var hevThread: Thread? = null
     private var apps: List<String> = emptyList()
@@ -120,6 +128,7 @@ class ZustService : VpnService() {
             }
             ACTION_START -> {
                 mode = intent.getStringExtra("mode") ?: "proxy"
+                engine = intent.getStringExtra("engine") ?: "warp"
                 apps = intent.getStringArrayListExtra("apps") ?: arrayListOf()
                 goForeground()
                 if (state == 0) launch()
@@ -127,7 +136,8 @@ class ZustService : VpnService() {
             // перезапуск системой после убийства процесса: поднимаемся заново с теми же настройками
             null -> {
                 val p = getSharedPreferences("zust", MODE_PRIVATE)
-                mode = p.getString("mode", "proxy") ?: "proxy"
+                mode = p.getString("mode", "vpn") ?: "vpn"
+                engine = p.getString("engine", "warp") ?: "warp"
                 apps = p.getStringSet("apps", emptySet())?.toList() ?: emptyList()
                 goForeground()
                 if (state == 0) launch()
@@ -153,11 +163,13 @@ class ZustService : VpnService() {
 
     private fun log(line: String) {
         android.util.Log.i("Z.UST", line)
+        val entry = "${synchronized(clock) { clock.format(java.util.Date()) }} $line"
         synchronized(logs) {
-            logs += line
+            logs += entry
             if (logs.size > MAX_LOG) logs.subList(0, logs.size - MAX_LOG).clear()
         }
-        publish(mapOf("line" to line))
+        lastLine = line
+        publish(mapOf("line" to line, "entry" to entry))
     }
 
     private fun setState(s: Int, p: Int = progress) {
@@ -175,6 +187,10 @@ class ZustService : VpnService() {
         setState(1, 0)
         main.removeCallbacks(tick)
         main.post(tick)
+        if (engine == "warp") {
+            thread(name = "zust-warp") { runWarp(gen) }
+            return
+        }
         thread(name = "zust-tor") {
             try {
                 prepareFiles()
@@ -355,6 +371,191 @@ class ZustService : VpnService() {
         return !isAlive
     }
 
+    // ---------- WARP ----------
+
+    private val warpDir by lazy { File(filesDir, "warp").apply { mkdirs() } }
+
+    private fun runWarp(gen: Int) {
+        val remote = java.util.concurrent.atomic.AtomicBoolean(false)
+        val loader = thread(name = "zust-warp-masks") { remote.set(Warp.loadMasks(this, warpDir)) }
+        var offerTor = false
+        try {
+            val account = try {
+                Warp.account(warpDir, ::log)
+            } catch (e: Exception) {
+                // регистрация не прошла - скорее всего, Cloudflare недоступен из этой сети
+                offerTor = true
+                throw e
+            }
+            loader.join(6_000)
+            if (gen != generation) return
+            var r = connectWarp(gen, account)
+            if (r == WarpResult.EXITED && remote.get()) {
+                log("Маски из gist не подошли, использую встроенные")
+                Warp.useBuiltinMasks()
+                r = connectWarp(gen, account)
+            }
+            if (r == WarpResult.OK || gen != generation) return
+            if (r == WarpResult.TIMEOUT) {
+                offerTor = true
+                log("WARP не подключился: ни один протокол не ответил")
+            }
+        } catch (e: Exception) {
+            if (gen != generation) return
+            log("Ошибка WARP: ${e.message}")
+        }
+        main.post {
+            if (gen == generation) {
+                shutdown("Не подключилось")
+                if (offerTor) publish(mapOf("warp_failed" to true))
+                stopForegroundCompat()
+                stopSelf()
+            }
+        }
+    }
+
+    private enum class WarpResult { OK, EXITED, TIMEOUT }
+
+    private fun connectWarp(gen: Int, account: Warp.Account): WarpResult {
+        File(warpDir, "config.yaml").writeText(Warp.config(this, account))
+        killMihomo()
+        val p = ProcessBuilder("$libDir/libmihomo.so", "-d", warpDir.absolutePath)
+            .directory(warpDir).redirectErrorStream(true).start()
+        mihomo = p
+        thread(name = "zust-warp-log") {
+            val msg = Regex("""level=(error|fatal) msg="(.*)"""")
+            try {
+                // предупреждения mihomo - каждое неудачное соединение, в журнал только ошибки
+                p.inputStream.bufferedReader().forEachLine { line ->
+                    msg.find(line)?.let { log("mihomo: ${it.groupValues[2]}") }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        log("Подключаюсь к WARP…")
+        val deadline = System.currentTimeMillis() + 45_000
+        while (gen == generation && System.currentTimeMillis() < deadline) {
+            if (!p.isAlive) {
+                log("mihomo завершился (код ${p.exitValue()})")
+                return WarpResult.EXITED
+            }
+            // проверка всех протоколов сразу: до неё весь трафик шёл бы в первый, даже мёртвый
+            if (Warp.testGroup() && warpReady()) {
+                log("WARP подключён")
+                if (mode == "vpn") startVpn()
+                setState(2, 100)
+                watchWarp(gen, p)
+                watchNetwork(gen)
+                watchHealth(gen)
+                Warp.current()?.let { if (gen == generation) log("Протокол: $it") }
+                return WarpResult.OK
+            }
+            Thread.sleep(1000)
+        }
+        return WarpResult.TIMEOUT
+    }
+
+    /** Проверочный адрес открывается через прокси - значит, хотя бы один выход WARP жив. */
+    private fun warpReady(): Boolean = try {
+        val proxy = java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", 9050))
+        val c = java.net.URL(Warp.CHECK_URL).openConnection(proxy) as java.net.HttpURLConnection
+        c.connectTimeout = 5000
+        c.readTimeout = 5000
+        try { c.responseCode == 204 } finally { c.disconnect() }
+    } catch (_: Exception) {
+        false
+    }
+
+    /** mihomo упал после подключения - выключаемся, а не показываем "работает". */
+    private fun watchWarp(gen: Int, p: Process) = thread(name = "zust-warp-watch") {
+        p.waitFor()
+        if (gen != generation) return@thread
+        log("mihomo остановился (код ${p.exitValue()})")
+        main.post { if (gen == generation) { shutdown("WARP отключился"); stopForegroundCompat(); stopSelf() } }
+    }
+
+    private var netCallback: android.net.ConnectivityManager.NetworkCallback? = null
+    @Volatile private var lastReloadAt = 0L
+
+    /** Smart-switch: mihomo заново открывает соединения и выбирает живой протокол. */
+    private fun reconnectWarp(reason: String) {
+        val gen = generation
+        lastReloadAt = System.currentTimeMillis()
+        thread(name = "zust-warp-reload") {
+            if (!Warp.reload() || gen != generation) return@thread
+            log("$reason - WARP переподключён" + (Warp.current()?.let { " ($it)" } ?: ""))
+        }
+    }
+
+    private val reloadWarp = Runnable { reconnectWarp("Сеть сменилась") }
+
+    /** Раз в 20 с проверка через WARP; две неудачи подряд - переподключение, не чаще раза в 45 с. */
+    private fun watchHealth(gen: Int) = thread(name = "zust-warp-health") {
+        var fails = 0
+        while (gen == generation) {
+            Thread.sleep(20_000)
+            if (gen != generation) break
+            fails = if (warpReady()) 0 else fails + 1
+            if (fails >= 2 && System.currentTimeMillis() - lastReloadAt > 45_000) {
+                fails = 0
+                reconnectWarp("Соединение нестабильно")
+            }
+        }
+    }
+
+    /**
+     * Wi-Fi ↔ мобильная сеть: без переподключения WARP молча перестаёт работать. Следим за
+     * физическими сетями (без VPN): пропала или появилась любая - переподключаемся.
+     */
+    private fun watchNetwork(gen: Int) {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java)
+        val request = android.net.NetworkRequest.Builder()
+            .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            private val known = HashSet<android.net.Network>()
+            private fun changed() {
+                if (gen != generation) return
+                main.removeCallbacks(reloadWarp)
+                main.postDelayed(reloadWarp, 1500)
+            }
+            override fun onAvailable(network: android.net.Network) {
+                // при регистрации приходят уже подключённые сети - это не смена
+                if (known.add(network) && !registering) changed()
+            }
+            override fun onLost(network: android.net.Network) {
+                if (known.remove(network)) changed()
+            }
+        }
+        try {
+            registering = true
+            cm.registerNetworkCallback(request, cb)
+            netCallback = cb
+            main.postDelayed({ registering = false }, 1000)
+        } catch (e: Exception) {
+            log("Не удалось следить за сменой сети: ${e.message}")
+        }
+    }
+
+    @Volatile private var registering = false
+
+    private fun unwatchNetwork() {
+        main.removeCallbacks(reloadWarp)
+        netCallback?.let {
+            try { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(it) } catch (_: Exception) {}
+        }
+        netCallback = null
+    }
+
+    private fun killMihomo() {
+        mihomo?.let { p ->
+            p.destroy()
+            if (!p.waitForTimeout(3000)) p.destroyForcibly()
+        }
+        mihomo = null
+    }
+
     // ---------- VPN ----------
 
     private fun startVpn() {
@@ -422,7 +623,9 @@ class ZustService : VpnService() {
     private fun shutdown(reason: String?) {
         generation++
         stopVpn()
+        unwatchNetwork()
         killTor()
+        killMihomo()
         if (state != 0) {
             reason?.let { log(it) }
             setState(0, 0)
@@ -459,7 +662,8 @@ class ZustService : VpnService() {
             this, 1, Intent(this, ZustService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
         )
         val text = when (state) {
-            2 -> if (mode == "vpn") "TOR работает · VPN" else "TOR работает · прокси 127.0.0.1:9050"
+            2 -> "${if (engine == "warp") "WARP" else "TOR"} работает · " +
+                if (mode == "vpn") "VPN" else "прокси 127.0.0.1:9050"
             1 -> "Подключение… $progress%"
             else -> "Запуск…"
         }

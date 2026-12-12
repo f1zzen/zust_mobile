@@ -8,7 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
 /**
- * Кнопка Z.UST в шторке (рядом с фонариком). Включает TOR в последнем выбранном режиме.
+ * Кнопка Z.UST в шторке (рядом с фонариком). Включает Z.UST в последнем выбранном режиме.
  * Если нужно согласие на VPN или система не даёт запуститься из шторки - открывает приложение.
  */
 class ZustTile : TileService() {
@@ -29,7 +29,7 @@ class ZustTile : TileService() {
             return
         }
         val p = getSharedPreferences("zust", MODE_PRIVATE)
-        val mode = p.getString("mode", "proxy") ?: "proxy"
+        val mode = p.getString("mode", "vpn") ?: "vpn"
         val apps = p.getStringSet("apps", emptySet())?.toList() ?: emptyList()
         if (mode == "vpn" && VpnService.prepare(this) != null) {
             openApp()
@@ -61,7 +61,7 @@ class ZustTile : TileService() {
         t.label = "Z.UST"
         if (Build.VERSION.SDK_INT >= 29) {
             t.subtitle = when (ZustService.state) {
-                2 -> if (ZustService.mode == "vpn") "TOR · VPN" else "TOR · прокси"
+                2 -> (if (ZustService.engine == "warp") "WARP" else "TOR") + if (ZustService.mode == "vpn") " · VPN" else " · прокси"
                 1 -> "Подключение ${ZustService.progress}%"
                 else -> "Выключен"
             }

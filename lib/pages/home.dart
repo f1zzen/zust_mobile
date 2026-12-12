@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../main.dart';
 import '../native.dart';
 import '../theme.dart';
+import '../widgets/motion.dart';
 import '../widgets/power.dart';
 import '../widgets/ui.dart';
 import 'apps.dart';
@@ -51,11 +52,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _dns(BuildContext context) async {
     final t = ZThemeScope.of(context);
     final current = dns['current'] as String? ?? '';
-    final id = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: t.sheet,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(t.radiusL))),
-      builder: (_) => ZThemeScope(
+    final id = await showZSheet<String>(
+      context,
+      isScrollControlled: false,
+      ZThemeScope(
         theme: t,
         child: SafeArea(
           child: Padding(
@@ -105,9 +105,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (r != 'manual') return _checkDns();
     if (!context.mounted) return;
     final host = {'comss': 'dns.comss.one', 'malw': 'dns.malw.link'}[id];
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
+    showZDialog(
+      context,
+      (_) => AlertDialog(
         backgroundColor: t.surface,
         title: Text(host == null ? 'Выключить DNS' : 'Включить DNS', style: TextStyle(color: t.onSurface)),
         content: Text(
@@ -133,16 +133,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _toggle() {
     if (zust.state == TorState.off && !zust.pending) {
-      zust.start(vpn: prefs.vpn, apps: prefs.apps);
+      zust.start(vpn: prefs.vpn, engine: prefs.engine, apps: prefs.apps);
     } else {
       zust.stop();
     }
   }
 
   void _busy(BuildContext context) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Сначала отключите TOR'), duration: Duration(seconds: 2)));
+    zToast(context, 'Сначала отключите Z.UST');
   }
 
   @override
@@ -153,14 +151,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       builder: (context, _) {
         final st = zust.pending && zust.state == TorState.off ? 1 : zust.state.index;
         final status = switch (st) {
-          2 => prefs.vpn ? 'TOR работает · VPN' : 'TOR работает',
+          2 => prefs.vpn ? '${prefs.engineName} работает · VPN' : '${prefs.engineName} работает',
           1 => zust.progress > 0 ? 'Подключение · ${zust.progress}%' : 'Подключение…',
           _ => 'Выключено',
         };
         final hint = switch (st) {
           2 =>
             prefs.vpn
-                ? (prefs.apps.isEmpty ? 'Весь трафик идёт через TOR' : 'Через TOR: ${prefs.apps.length} прил.')
+                ? (prefs.apps.isEmpty
+                      ? 'Весь трафик идёт через ${prefs.engineName}'
+                      : 'Через ${prefs.engineName}: ${prefs.apps.length} прил.')
                 : 'Прокси SOCKS5 · 127.0.0.1:9050',
           1 => zust.lastLog.isEmpty ? 'Запуск…' : zust.lastLog,
           _ => 'Нажмите, чтобы подключиться',
@@ -227,21 +227,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ],
             const SizedBox(height: 20),
             const SectionTitle('Режим'),
-            Segmented(
-              items: const ['Прокси', 'VPN'],
-              selected: prefs.vpn ? 1 : 0,
-              onChanged: (i) => st == 0 ? prefs.setVpn(i == 1) : _busy(context),
+            _VpnCard(
+              selected: prefs.vpn,
+              engine: prefs.engineName,
+              onTap: () => st == 0 ? prefs.setVpn(true) : _busy(context),
             ),
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                prefs.vpn
-                    ? 'Трафик приложений идёт через TOR. Сайты и DNS работают без настройки.'
-                    : 'Только SOCKS5-прокси 127.0.0.1:9050 - укажите его в Telegram или браузере.',
-                style: TextStyle(fontSize: 12, color: t.onSurfaceVariant),
-              ),
-            ),
+            const SizedBox(height: 4),
+            _ProxyLink(selected: !prefs.vpn, onTap: () => st == 0 ? prefs.setVpn(false) : _busy(context)),
             if (zust.noVpn && prefs.vpn) ...[
               const SizedBox(height: 12),
               ZCard(
@@ -259,7 +251,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ),
               ),
             ],
-            if (st == 1) ...[
+            if (st == 1 && !prefs.warp) ...[
               const SizedBox(height: 12),
               ZCard(
                 child: Row(
@@ -282,10 +274,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               _Tile(
                 icon: Icons.send_rounded,
                 title: 'Добавить в Telegram',
-                subtitle: 'Telegram сам предложит подключить прокси 127.0.0.1:9050. Работает, пока включён TOR.',
+                subtitle: 'Telegram сам предложит подключить прокси 127.0.0.1:9050. Работает, пока включён Z.UST.',
                 onTap: () => zust.openLink('tg://socks?server=127.0.0.1&port=9050'),
               ),
             ],
+            const SizedBox(height: 12),
+            ZCard(
+              padding: EdgeInsets.zero,
+              child: SettingRow(
+                title: 'Через TOR вместо WARP',
+                hint:
+                    'Если сомневаетесь, ориентируйтесь так: WARP - для стабильного и быстрого обхода блокировок, '
+                    'TOR - для анонимности и более "защищённого" подключения.',
+                value: !prefs.warp,
+                onChanged: (v) => st == 0 ? prefs.setEngine(v ? 'tor' : 'warp') : _busy(context),
+              ),
+            ),
             const SizedBox(height: 12),
             _Tile(
               icon: Icons.bolt_rounded,
@@ -322,13 +326,109 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               _Tile(
                 icon: Icons.battery_alert_rounded,
                 title: 'Ограничение батареи',
-                subtitle: 'Система может остановить TOR в фоне. Нажмите, чтобы разрешить работу без ограничений.',
+                subtitle: 'Система может остановить Z.UST в фоне. Нажмите, чтобы разрешить работу без ограничений.',
                 onTap: zust.openBatterySettings,
               ),
             ],
           ],
         );
       },
+    );
+  }
+}
+
+/// Основной режим: крупная карточка, выбранная подсвечена.
+class _VpnCard extends StatelessWidget {
+  final bool selected;
+  final String engine;
+  final VoidCallback onTap;
+  const _VpnCard({required this.selected, required this.engine, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZThemeScope.of(context);
+    final fg = selected && !t.mono ? t.onPrimaryContainer : t.onSurface;
+    return ZFocus(
+      onTap: onTap,
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: t.normal,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: selected && !t.mono ? t.primaryContainer : (t.m3e ? t.surfaceHigh : t.surface),
+            borderRadius: BorderRadius.circular(t.radiusM),
+            border: Border.all(color: selected ? t.primary : t.outline, width: selected ? 2 : 1),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.vpn_lock_rounded, color: selected ? fg : t.primary, size: 28),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t.t('VPN'),
+                      style: TextStyle(fontSize: 17, color: fg, fontWeight: t.strongWeight),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Весь телефон или выбранные приложения через $engine. Сайты и DNS работают без настройки.',
+                      style: TextStyle(fontSize: 12, color: selected && !t.mono ? fg : t.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                color: selected ? fg : t.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Запасной режим: неприметная строка под карточкой VPN.
+class _ProxyLink extends StatelessWidget {
+  final bool selected;
+  final VoidCallback onTap;
+  const _ProxyLink({required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ZThemeScope.of(context);
+    final color = selected ? t.onSurface : t.onSurfaceVariant;
+    return ZFocus(
+      onTap: onTap,
+      radius: 8,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          child: Row(
+            children: [
+              Icon(
+                selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                size: 16,
+                color: selected ? t.primary : color,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Только прокси SOCKS5 без использования VPN-подключения',
+                  style: TextStyle(fontSize: 12, color: color),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../main.dart';
 import '../theme.dart';
+import '../widgets/motion.dart';
 import '../widgets/ui.dart';
 import 'about.dart';
 import 'logs.dart';
@@ -31,6 +32,15 @@ class SettingsPage extends StatelessWidget {
           const SizedBox(height: 12),
           const SectionTitle('Тема'),
           _StyleGrid(),
+          if (t.hasTones) ...[
+            const SectionTitle('Палитра'),
+            Segmented(
+              items: const ['Нейтральная', 'Цветная', 'AMOLED'],
+              selected: t.tone,
+              check: false,
+              onChanged: (i) => prefs.setTheme(prefs.theme.copyWith(tone: i)),
+            ),
+          ],
           if (!t.fixedColors) ...[
             const SectionTitle('Цвет'),
             Wrap(
@@ -81,7 +91,7 @@ class SettingsPage extends StatelessWidget {
                 ),
                 SettingRow(
                   title: 'Показывать трафик',
-                  hint: 'Сколько TOR скачал и отправил с момента включения',
+                  hint: 'Сколько Z.UST скачал и отправил с момента включения',
                   value: prefs.traffic,
                   divider: true,
                   onChanged: prefs.setTraffic,
@@ -98,11 +108,21 @@ class SettingsPage extends StatelessWidget {
           ),
           const SectionTitle('Работа в фоне'),
           ZCard(
+            padding: EdgeInsets.zero,
+            child: SettingRow(
+              title: 'Подключать при запуске',
+              hint: 'Включать ${prefs.engineName} сразу, как только открыли Z.UST',
+              value: prefs.autoVpn,
+              onChanged: prefs.setAutoVpn,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ZCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Z.UST держит TOR в фоне с уведомлением. Если система всё равно его закрывает, '
+                  'Z.UST держит подключение в фоне с уведомлением. Если система всё равно его закрывает, '
                   'снимите ограничения батареи для Z.UST.',
                   style: TextStyle(fontSize: 13, color: t.onSurfaceVariant),
                 ),
@@ -146,9 +166,7 @@ class SettingsPage extends StatelessWidget {
                   onTap: () async {
                     await zust.forgetBridges();
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Мосты забыты - при следующем запуске Z.UST найдёт новые')),
-                      );
+                      zToast(context, 'Мосты забыты - при следующем запуске Z.UST найдёт новые');
                     }
                   },
                 ),
@@ -211,7 +229,7 @@ class SettingsPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'TOR с мостами для Android. Свежие мосты Z.UST находит сам и запоминает рабочие.',
+                  'WARP и TOR с мостами для Android: быстрое подключение или анонимность на выбор.',
                   style: TextStyle(fontSize: 13, color: t.onSurfaceVariant),
                 ),
                 const SizedBox(height: 12),
@@ -251,7 +269,7 @@ class _StyleGrid extends StatelessWidget {
       'Для слабых телефонов',
       'Живой цветной фон и шарик вместо кнопки',
       'Тёмно-синяя, спокойная',
-      'Зеленые, приятные градиентные цвета.',
+      'Приятные градиентные цвета. Любые, на выбор.',
       'Слишком ярко. Слишком..',
       'retro . . .',
     ];
@@ -330,9 +348,9 @@ Future<void> _addTile(BuildContext context) async {
   // Android 13+ спрашивает сам; на старых и на части прошивок - вручную
   if (await zust.addTile() == 'asked' || !context.mounted) return;
   final t = ZThemeScope.of(context);
-  showDialog(
-    context: context,
-    builder: (_) => AlertDialog(
+  showZDialog(
+    context,
+    (_) => AlertDialog(
       backgroundColor: t.surface,
       title: Text('Кнопка в шторке', style: TextStyle(color: t.onSurface)),
       content: Text(
@@ -340,7 +358,7 @@ Future<void> _addTile(BuildContext context) async {
         '2. Нажмите карандаш или "Изменить" (на Xiaomi - значок в углу пункта управления, '
         'на Samsung - три точки → "Изменить кнопки").\n'
         '3. Найдите Z.UST и перетащите его к остальным кнопкам.\n\n'
-        'Кнопка включает TOR в последнем выбранном режиме. Если нужно разрешение на VPN, откроется Z.UST.',
+        'Кнопка включает Z.UST в последнем выбранном режиме. Если нужно разрешение на VPN, откроется Z.UST.',
         style: TextStyle(color: t.onSurface, height: 1.4),
       ),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Понятно'))],

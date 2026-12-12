@@ -16,7 +16,7 @@ class Person {
 
 class Info extends ChangeNotifier {
   String newsTitle = '', newsBody = '';
-  List<Person> sponsors = const [Person('neton4ik', '400₽'), Person('Рустам', '1063₽')];
+  List<Person> sponsors = const [Person('neton4ik', '400₽'), Person('Рустам', '1063₽'), Person('Ломен', '1800₽')];
   List<Person> community = const [
     Person('neton4ik', 'Первый донат на бусти'),
     Person('Анархист', 'Первый обзор на Z.UST'),
@@ -54,7 +54,7 @@ class Info extends ChangeNotifier {
     }
   }
 
-  /// Последний релиз с GitHub или через сервер Z.UST - кто ответит первым.
+  /// Последний релиз с GitHub, а если он не ответил сразу - и через сервер Z.UST.
   Future<void> checkUpdate(String current, String abi) async {
     version = current;
     _abi = abi;
@@ -70,8 +70,11 @@ class Info extends ChangeNotifier {
     }
 
     _fetch('https://api.github.com/repos/f1zzen/zust_mobile/releases/latest', ua: 'Z.UST').then(take);
-    // воркер пропускает только этот User-Agent
-    _fetch('$worker/release/mobile', ua: 'Zust/1.0').then(take);
+    // воркер - запасной путь, если GitHub не ответил сразу; пропускает только этот User-Agent
+    Future.delayed(const Duration(seconds: 2), () {
+      if (done.isCompleted) return take(null);
+      _fetch('$worker/release/mobile', ua: 'Zust/1.0').then(take);
+    });
     final j = await done.future;
     if (j == null) return;
     final v = (j['tag_name'] as String).replaceFirst('v', '');
